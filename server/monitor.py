@@ -10,7 +10,9 @@
 
 Settings come from /etc/loraaprs-wardriver.env:
   HC_PING_URL   https://hc-ping.com/<uuid>   (optional)
-  SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASS, MAIL_FROM, MAIL_TO   (for report)
+  SMTP_HOST, SMTP_PORT (465 = implicit TLS, 587 = STARTTLS), SMTP_USER, SMTP_PASS, MAIL_FROM, MAIL_TO
+                (for report; with Cloudflare Email Service: smtp.mx.cloudflare.net, 465,
+                 user api_token, password a Cloudflare API token with Email Sending: Edit)
   PUBLIC_HEALTH_URL  https://api.loraaprs.io/v1/health   (optional, checks the tunnel too)
 Python 3 standard library only.
 """
@@ -134,8 +136,13 @@ def send_mail(s):
     m["From"] = os.environ["MAIL_FROM"]
     m["To"] = os.environ["MAIL_TO"]
     m.set_content(text(s))
-    with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "587")), timeout=30) as smtp:
+    port = int(os.environ.get("SMTP_PORT", "465"))
+    if port == 465:   # implicit TLS (Cloudflare Email Service accepts only this)
+        smtp = smtplib.SMTP_SSL(os.environ["SMTP_HOST"], port, timeout=30)
+    else:             # STARTTLS, usually 587
+        smtp = smtplib.SMTP(os.environ["SMTP_HOST"], port, timeout=30)
         smtp.starttls()
+    with smtp:
         smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASS"])
         smtp.send_message(m)
 

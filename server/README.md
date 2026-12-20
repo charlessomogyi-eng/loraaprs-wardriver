@@ -45,17 +45,20 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now loraaprs-wardriver-api loraaprs-wardriver-check.timer loraaprs-wardriver-report.timer
 ```
 
+Mail goes out through Cloudflare Email Service (free when the recipient is a
+verified Email Routing destination). Any SMTP server works; port 587 uses STARTTLS.
+
 Add to `/etc/loraaprs-wardriver.env` (then `sudo chown root:wardriver` and
 `sudo chmod 640` it, since it holds a mail password):
 
 ```
 HC_PING_URL=https://hc-ping.com/your-check-uuid
 PUBLIC_HEALTH_URL=https://api.loraaprs.io/v1/health
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_USER=you@example.com
-SMTP_PASS=app-password
-MAIL_FROM=you@example.com
+SMTP_HOST=smtp.mx.cloudflare.net
+SMTP_PORT=465
+SMTP_USER=api_token
+SMTP_PASS=your-cloudflare-api-token
+MAIL_FROM=alerts@yourdomain
 MAIL_TO=you@example.com
 ```
 
