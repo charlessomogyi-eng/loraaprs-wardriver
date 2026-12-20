@@ -60,7 +60,14 @@ SMTP_USER=api_token
 SMTP_PASS=your-cloudflare-api-token
 MAIL_FROM=alerts@yourdomain
 MAIL_TO=you@example.com
+USAGE_IGNORE=N0CALL
 ```
+
+`USAGE_IGNORE` (optional) lists your own callsigns without SSID, comma separated. The API keeps a small
+usage log (`usage.db` next to the packet database) of the callsigns the phone page asks about: callsign,
+first and last time seen, days seen and a request count, with no IP address and no position. The emailed
+report lists the callsigns active in the last 24 hours, marks new ones, and puts "new app user" in the
+subject when one appears. Your own callsigns, if listed in `USAGE_IGNORE`, are left out.
 
 ## Check it
 
@@ -81,6 +88,7 @@ sudo systemctl restart loraaprs-wardriver-listener
 ```
 python3 server/test_listener.py
 python3 server/test_api.py
+python3 server/test_board.py
 ```
 
 ## Stats
@@ -89,3 +97,12 @@ python3 server/test_api.py
 The API recomputes it in the background every 5 minutes, so requests never wait on the database.
 The optional `grid` (4-character Maidenhead locator) adds the stations last heard in that square;
 the phone sends only the grid, never its position.
+
+## Leaderboard
+
+`GET /v1/leaderboard?days=7|30&grid=FN20&call=N0CALL-8` ranks stations that moved, from the packets the
+listener already stores: map squares heard (the same zoom-16 squares the phone page colors), farthest
+direct hit from an iGate (no digipeater in between, over 300 km ignored), and iGates reached. Only packets
+an iGate heard on RF are counted, and fixed stations are left out. `grid` limits it to one grid square;
+`call` also returns that station's rank. The 7-day board refreshes every 30 minutes and the 30-day board every
+3 hours, in the background. The database keeps 30 days, so a board is only as long as the history.

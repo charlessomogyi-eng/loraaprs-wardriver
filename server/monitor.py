@@ -14,6 +14,8 @@ Settings come from /etc/loraaprs-wardriver.env:
                 (for report; with Cloudflare Email Service: smtp.mx.cloudflare.net, 465,
                  user api_token, password a Cloudflare API token with Email Sending: Edit)
   PUBLIC_HEALTH_URL  https://api.loraaprs.io/v1/health   (optional, checks the tunnel too)
+  USAGE_IGNORE  your own callsigns, comma separated, without SSID (optional); left out of the
+                "app users" part of the report
 Python 3 standard library only.
 """
 import json
@@ -29,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
 DB = os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db")
+USAGE_DB = os.environ.get("USAGE_DB", "/var/lib/loraaprs-wardriver/usage.db")
 SERVICES = ["loraaprs-wardriver-listener", "loraaprs-wardriver-api", "cloudflared"]
 STALE_MIN = 10
 DISK_WARN_PCT = 85
@@ -56,6 +59,25 @@ def http_json(url, timeout=10):
             return e.code, {}
     except (OSError, ValueError) as e:
         return None, {"error": str(e)}
+
+
+def app_users(now):
+    """Callsigns the phone page has asked the API about (api.py keeps callsign, first and last time, days, count)."""
+    if not os.path.exists(USAGE_DB):
+        return {"total": 0, "active_24h": [], "new_24h": [], "new_recent": []}
+    ignore = {x.strip().upper().split("-")[0] for x in os.environ.get("USAGE_IGNORE", "").split(",") if x.strip()}
+    c = sqlite3.connect(f"file:{USAGE_DB}?mode=ro", uri=True, timeout=5)
+    try:
+        rows = c.execute("SELECT u.call, u.first_seen, u.last_seen, u.requests, "
+                         "(SELECT COUNT(*) FROM usage_days d WHERE d.call = u.call) FROM usage u ORDER BY u.last_seen DESC").fetchall()
+    finally:
+        c.close()
+    rows = [r for r in rows if r[0].split("-")[0] not in ignore]
+    day, recent = iso(now - timedelta(hours=24)), iso(now - timedelta(hours=6, minutes=30))
+    return {"total": len(rows),
+            "active_24h": [r for r in rows if r[2] > day],
+            "new_24h": [r for r in rows if r[1] > day],
+            "new_recent": [r[0] for r in rows if r[1] > recent]}
 
 
 def gather():
@@ -98,6 +120,10 @@ def gather():
         s["api_public"] = code
         if code != 200:
             s["problems"].append(f"public API {url} answered {code}")
+    try:
+        s["app"] = app_users(now)
+    except sqlite3.Error as e:      # the usage log is a side feature: note it, but it is not a server problem
+        s["app"] = {"error": str(e)}
     return s
 
 
@@ -113,6 +139,20 @@ def text(s):
         if k in s:
             lines.append(f"{label}: {s[k]}")
     lines.append("Load: " + " ".join(f"{x:.2f}" for x in s["load"]))
+    a = s.get("app")
+    if a is not None:
+        lines += ["", "Wardriver app users (callsigns the app asked about; your own calls are left out if USAGE_IGNORE is set):"]
+        if "error" in a:
+            lines.append("  usage log unreadable: " + a["error"])
+        elif not a["total"]:
+            lines.append("  none yet")
+        else:
+            lines.append(f"  Ever seen: {a['total']}   Active, last 24 h: {len(a['active_24h'])}   New, last 24 h: {len(a['new_24h'])}")
+            for call, first, last, reqs, days in a["active_24h"][:15]:
+                new = "  NEW" if call in {r[0] for r in a["new_24h"]} else ""
+                lines.append(f"    {call}: last {last.replace('T', ' ')[:16]} UTC, {days} day{'s' if days != 1 else ''} seen, {reqs} requests{new}")
+            if len(a["active_24h"]) > 15:
+                lines.append(f"    and {len(a['active_24h']) - 15} more")
     return "\n".join(lines) + "\n"
 
 
@@ -132,7 +172,9 @@ def send_mail(s):
     if missing:
         sys.exit("report: set " + ", ".join(missing) + " in /etc/loraaprs-wardriver.env")
     m = EmailMessage()
-    m["Subject"] = f"[loraaprs wardriver] {'OK' if not s['problems'] else 'PROBLEMS: ' + s['problems'][0]}"
+    new_users = (s.get("app") or {}).get("new_recent") or []
+    m["Subject"] = (f"[loraaprs wardriver] {'OK' if not s['problems'] else 'PROBLEMS: ' + s['problems'][0]}"
+                    + (f" | new app user: {', '.join(new_users[:3])}" if new_users else ""))
     m["From"] = os.environ["MAIL_FROM"]
     m["To"] = os.environ["MAIL_TO"]
     m.set_content(text(s))

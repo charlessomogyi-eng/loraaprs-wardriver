@@ -1,0 +1,78 @@
+"""Tests for the leaderboard in api.py. Run: python3 server/test_board.py"""
+import json, os, subprocess, sys, tempfile, time, urllib.request
+from datetime import datetime, timedelta, timezone
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import listener as L
+
+d = tempfile.mkdtemp(); dbp = os.path.join(d, "p.db")
+db = L.open_db(dbp); now = datetime.now(timezone.utc)
+
+
+def store(line, minutes_ago):
+    L.store(db, L.parse_tnc2(line), now=now - timedelta(minutes=minutes_ago))
+
+
+def pos(k, lat0=25.00, lon0=30.00):
+    """Uncompressed position near 45 25 N 100 30 W, k * 0.6 minutes further north-west."""
+    return f"!45{lat0 + 0.6 * k:05.2f}N/100{lon0 + 0.6 * k:05.2f}W>"
+
+
+# two iGates with their own beacons (not heard on RF, so they never count as movers)
+store("W1GATE-10>APLRG1,TCPIP*,qAC,T2TEST:!4525.00N/10030.00W&", 3000)
+store("W2GATE-10>APLRG1,TCPIP*,qAC,T2TEST:!4527.00N/10032.00W&", 3000)
+# a mover, heard directly by W1GATE-10 at 7 places, and once by W2GATE-10
+for k in range(7):
+    store(f"N0MOVE-9>APLRT1,WIDE1-1,WIDE2-1,qAR,W1GATE-10:{pos(k)}", 2000 - k * 10)
+store(f"N0MOVE-9>APLRT1,WIDE1-1,WIDE2-1,qAR,W2GATE-10:{pos(8)}", 1900)
+# a mover whose beacons always went through a digipeater: squares count, reach does not
+for k in range(5):
+    store(f"N0DIGI-9>APLRT1,K1DIG-10*,WIDE2-1,qAR,W1GATE-10:{pos(k, 26.00)}", 1500 - k * 10)
+# a fixed station beaconing from one spot, and a mover that was only on the internet
+for k in range(6):
+    store(f"N0FIX-1>APLRT1,WIDE1-1,qAR,W1GATE-10:{pos(0, 28.00)}", 1000 - k * 10)
+    store(f"N0NET-9>APLRT1,TCPIP*,qAC,T2TEST:{pos(k, 29.00)}", 900 - k * 10)
+db.commit()
+
+env = dict(os.environ, WARDRIVER_DB=dbp, API_PORT="8798")
+p = subprocess.Popen([sys.executable, os.path.join(HERE, "api.py")], env=env, stdout=subprocess.DEVNULL)
+
+
+def get(path):
+    r = urllib.request.Request("http://127.0.0.1:8798" + path)
+    try:
+        with urllib.request.urlopen(r) as x: return x.status, json.loads(x.read())
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+
+
+try:
+    for _ in range(40):                      # the first computation runs in the background
+        time.sleep(0.5)
+        try:
+            c, b = get("/v1/leaderboard?days=7&call=n0move-9")
+            if b.get("ready"): break
+        except Exception: pass
+    assert c == 200 and b["ready"] and b["days"] == 7 and b["scope"] == "all", b
+    ex = {r["call"]: r for r in b["explorer"]}
+    assert b["explorer"][0]["call"] == "N0MOVE-9" and ex["N0MOVE-9"]["value"] == 8, b["explorer"]   # 8 distinct squares
+    assert ex["N0DIGI-9"]["value"] == 5, b["explorer"]
+    for gone in ("N0FIX-1", "N0NET-9", "W1GATE-10", "W2GATE-10"):
+        assert gone not in ex, (gone, b["explorer"])                                                  # fixed, internet-only, iGates
+    assert [r["call"] for r in b["reach"]] == ["N0MOVE-9"], b["reach"]                               # the digipeated one has no direct hit
+    r = b["reach"][0]
+    assert r["reach_igate"] == "W1GATE-10" and 6 < r["value"] < 9, r                                  # 3.5 minutes each way, about 7 km
+    assert [(x["call"], x["value"]) for x in b["igates"]] == [("N0MOVE-9", 2)], b["igates"]
+    assert b["you"]["explorer"] == {"rank": 1, "of": 2, "value": 8} and b["you"]["igates"]["rank"] == 1, b["you"]
+    assert b["stations"] == 2 and 0 < b["history_days"] <= 7
+    c, g = get("/v1/leaderboard?days=7&grid=dn95")
+    assert c == 200 and g["scope"] == "DN95" and g["explorer"][0]["call"] == "N0MOVE-9", g
+    c, g = get("/v1/leaderboard?days=7&grid=FN30")
+    assert c == 200 and g["explorer"] == [] and g["stations"] == 0, g
+    assert get("/v1/leaderboard?days=5")[0] == 400 and get("/v1/leaderboard?grid=ZZ99")[0] == 400 and get("/v1/leaderboard?call=bad%20call")[0] == 400
+    c, b30 = get("/v1/leaderboard?days=30")
+    assert c == 200 and (b30.get("ready") is False or b30["explorer"][0]["call"] == "N0MOVE-9"), b30
+    import api as A
+    assert A.tile16(45.4, -100.5) == A.tile16(45.4001, -100.5001) and A.tile16(45.4, -100.5) != A.tile16(45.41, -100.5)
+    assert abs(A.km_between(45.0, -100.0, 46.0, -100.0) - 111.2) < 0.5
+finally:
+    p.terminate()
+print("all leaderboard tests passed")

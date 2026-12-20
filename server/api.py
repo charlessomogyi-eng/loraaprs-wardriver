@@ -9,8 +9,14 @@ Listens on 127.0.0.1 only; the public reaches it through a Cloudflare Tunnel
                                     packets from that station, with the iGate that gated each
   GET /v1/stats?hours=24&grid=FN20  network overview for the last 1, 6 or 24 hours; with grid,
                                     also the stations last heard in that 4-character grid square
+  GET /v1/leaderboard?days=7&grid=FN20&call=N0CALL-8
+                                    who has been heard in the most map squares, farthest from an iGate and
+                                    by the most iGates, over the last 7 or 30 days (optionally one grid square;
+                                    with call, also that station's rank)
 """
+import contextlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -22,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 DB = os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db")
+USAGE_DB = os.environ.get("USAGE_DB", "/var/lib/loraaprs-wardriver/usage.db")
 HOST = os.environ.get("API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("API_PORT", "8787"))
 ORIGINS = [o.strip() for o in os.environ.get("API_ORIGINS", "https://loraaprs.io,https://www.loraaprs.io").split(",") if o.strip()]
@@ -34,6 +41,13 @@ GRID_RE = re.compile(r"^[A-R]{2}[0-9]{2}$")
 STATS_HOURS = (1, 6, 24)
 STATS_TTL = 300                      # seconds between background refreshes
 _stats_cache, _stats_lock = {}, threading.Lock()
+BOARD_DAYS = (7, 30)
+BOARD_TTL = {7: 1800, 30: 10800}     # seconds between background refreshes
+BOARD_TOP = 20
+MIN_SQUARES = 2                      # a station needs this many map squares to be ranked
+MAX_REACH_KM = 300                   # a longer "direct" hit is ignored as a likely error
+_board_cache, _board_lock = {}, threading.Lock()
+_usage_lock = threading.Lock()
 
 
 def db():
@@ -84,6 +98,22 @@ def heard(q):
             "SELECT rx_utc, q, igate, rf, lat, lon, info FROM packets WHERE src=? AND rx_utc BETWEEN ? AND ? ORDER BY rx_utc LIMIT ?",
             (call, iso(since), iso(until), MAX_ROWS)).fetchall()
     return 200, {"call": call, "since": iso(since), "until": iso(until), "packets": [dict(r) for r in rows]}
+
+
+def record_usage(call):
+    """Note that the app asked about this callsign: first and last time seen, days seen and a request count.
+    No IP address and no position is kept. A failure here must never break the request."""
+    now = iso(datetime.now(timezone.utc))
+    try:
+        with _usage_lock, contextlib.closing(sqlite3.connect(USAGE_DB, timeout=5)) as u:
+            u.execute("CREATE TABLE IF NOT EXISTS usage (call TEXT PRIMARY KEY, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, requests INTEGER NOT NULL)")
+            u.execute("CREATE TABLE IF NOT EXISTS usage_days (call TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (call, day))")
+            u.execute("INSERT INTO usage VALUES (?, ?, ?, 1) ON CONFLICT(call) DO UPDATE SET last_seen = excluded.last_seen, requests = requests + 1",
+                      (call, now, now))
+            u.execute("INSERT OR IGNORE INTO usage_days VALUES (?, ?)", (call, now[:10]))
+            u.commit()
+    except sqlite3.Error as e:
+        print("usage log failed:", e, flush=True)
 
 
 def grid4(lat, lon):
@@ -207,6 +237,149 @@ def stats_refresher():
         time.sleep(STATS_TTL - 30)
 
 
+# ---------------------------------------------------------------- leaderboard
+def tile16(lat, lon):
+    """Web-mercator tile at zoom 16: the same map squares the phone page colors."""
+    n = 1 << 16
+    lr = math.radians(lat)
+    return int((lon + 180) / 360 * n), int((1 - math.log(math.tan(lr) + 1 / math.cos(lr)) / math.pi) / 2 * n)
+
+
+def km_between(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 12742 * math.asin(math.sqrt(a))
+
+
+def _rank(rows, key, minimum):
+    """Sorted copy: best first, ties broken by callsign so the order is stable."""
+    return sorted((r for r in rows if r[key] >= minimum), key=lambda r: (-r[key], r["call"]))
+
+
+def _board_view(acc):
+    rows = [{"call": c, "squares": len(a["tiles"]), "igates": len(a["igates"]),
+             "reach_km": round(a["far"], 1), "reach_igate": a["far_ig"]} for c, a in acc.items()]
+    return {"stations": len(rows),
+            "explorer": _rank(rows, "squares", MIN_SQUARES),
+            "reach": _rank(rows, "reach_km", 0.1),
+            "igates": _rank(rows, "igates", 2)}
+
+
+def compute_board(days):
+    """Over the last `days`, for stations that moved: map squares heard, farthest direct hit, iGates reached.
+
+    Only packets an iGate heard on RF (and so put on APRS-IS with a position) can be counted. Stations that never
+    moved more than about 500 m are left out, which removes iGates and fixed stations."""
+    now = datetime.now(timezone.utc)
+    start = iso(now - timedelta(days=days))
+    t0 = time.time()
+    all_acc, grid_acc = {}, defaultdict(dict)
+    igpos = {}
+
+    def ig_position(call):
+        if call not in igpos:
+            r = c.execute("SELECT lat, lon FROM packets WHERE src=? AND lat IS NOT NULL ORDER BY rx_utc DESC LIMIT 1", (call,)).fetchone()
+            igpos[call] = (r[0], r[1]) if r else None
+        return igpos[call]
+
+    def add(acc, src, tile, ig, dist):
+        a = acc.get(src)
+        if a is None:
+            a = acc[src] = {"tiles": set(), "igates": set(), "far": 0.0, "far_ig": None}
+        a["tiles"].add(tile); a["igates"].add(ig)
+        if dist is not None and dist > a["far"]:
+            a["far"], a["far_ig"] = dist, ig
+
+    with db() as c:
+        oldest = c.execute("SELECT MIN(rx_utc) FROM packets").fetchone()[0]
+        movers = [r[0] for r in c.execute(
+            "SELECT src FROM packets WHERE rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL "
+            "GROUP BY src HAVING MAX(lat)-MIN(lat) > 0.004 OR MAX(lon)-MIN(lon) > 0.005", (start,))]
+        for src in movers:
+            for path, ig, lat, lon in c.execute(
+                    "SELECT path, igate, lat, lon FROM packets WHERE src=? AND rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL",
+                    (src, start)):
+                if abs(lat) > 85 or abs(lon) >= 180:
+                    continue
+                dist = None
+                used = [x for x in (path or "").split(",") if x.endswith("*") and not x.startswith(("TCPIP", "TCPXX"))]
+                if not used:                       # heard by the iGate directly, no digipeater in between
+                    pos = ig_position(ig)
+                    if pos:
+                        d = km_between(lat, lon, pos[0], pos[1])
+                        if d <= MAX_REACH_KM:
+                            dist = d
+                tile, g = tile16(lat, lon), grid4(lat, lon)
+                add(all_acc, src, tile, ig, dist)
+                if g:
+                    add(grid_acc[g], src, tile, ig, dist)
+    age_days = (now - parse_time(oldest, now)).total_seconds() / 86400 if oldest else 0
+    out = {"days": days, "updated": iso(now), "history_days": round(min(age_days, days), 1),
+           "took_s": round(time.time() - t0, 2), "all": _board_view(all_acc),
+           "grids": {g: _board_view(a) for g, a in grid_acc.items()}}
+    return out
+
+
+def refresh_board(days):
+    with _board_lock:                # one computation at a time, the server is small
+        hit = _board_cache.get(days)
+        if hit and time.time() - hit[0] < BOARD_TTL[days] - 5:
+            return
+        _board_cache[days] = (time.time(), compute_board(days))
+
+
+def board_refresher():
+    while True:
+        for d in BOARD_DAYS:
+            try:
+                refresh_board(d)
+            except Exception as e:   # a locked database or one bad row must not kill the thread
+                print("leaderboard refresh failed:", e, flush=True)
+            time.sleep(5)
+        time.sleep(60)
+
+
+def leaderboard(q):
+    try:
+        days = int((q.get("days", ["7"])[0] or "7"))
+    except ValueError:
+        days = 0
+    if days not in BOARD_DAYS:
+        return 400, {"error": "days must be 7 or 30"}
+    grid = (q.get("grid", [""])[0] or "").strip().upper()[:4]
+    if grid and not GRID_RE.match(grid):
+        return 400, {"error": "grid must be a 4-character locator, like FN20"}
+    call = (q.get("call", [""])[0] or "").strip().upper()
+    if call and not CALL_RE.match(call):
+        return 400, {"error": "call must be a callsign with optional SSID, like N0CALL-8"}
+    hit = _board_cache.get(days)
+    if not hit:
+        return 200, {"ready": False, "days": days}
+    data = hit[1]
+    view = data["grids"].get(grid, {"stations": 0, "explorer": [], "reach": [], "igates": []}) if grid else data["all"]
+
+    def top(key, field, extra=None):
+        rows = []
+        for i, r in enumerate(view[key][:BOARD_TOP], 1):
+            row = {"rank": i, "call": r["call"], "value": r[field]}
+            if extra and r.get(extra): row[extra] = r[extra]
+            rows.append(row)
+        return rows
+
+    you = None
+    if call:
+        you = {"call": call}
+        for key, field in (("explorer", "squares"), ("reach", "reach_km"), ("igates", "igates")):
+            for i, r in enumerate(view[key], 1):
+                if r["call"] == call:
+                    you[key] = {"rank": i, "of": len(view[key]), "value": r[field]}
+                    break
+    return 200, {"ready": True, "days": days, "scope": grid or "all", "updated": data["updated"],
+                 "history_days": data["history_days"], "stations": view["stations"],
+                 "explorer": top("explorer", "squares"), "reach": top("reach", "reach_km", "reach_igate"),
+                 "igates": top("igates", "igates"), "you": you}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = VERSION
     sys_version = ""
@@ -240,9 +413,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/v1/health":
                 self.reply(*health())
             elif u.path == "/v1/heard":
-                self.reply(*heard(parse_qs(u.query)))
+                code, body = heard(parse_qs(u.query))
+                self.reply(code, body)
+                if code == 200 and self.headers.get("Origin", "") in ORIGINS:   # asked by the app on loraaprs.io
+                    record_usage(body["call"])
             elif u.path == "/v1/stats":
                 self.reply(*stats(parse_qs(u.query)))
+            elif u.path == "/v1/leaderboard":
+                self.reply(*leaderboard(parse_qs(u.query)))
             else:
                 self.reply(404, {"error": "not found"})
         except sqlite3.Error as e:
@@ -255,4 +433,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"{VERSION} on {HOST}:{PORT}, db {DB}", flush=True)
     threading.Thread(target=stats_refresher, daemon=True).start()
+    threading.Thread(target=board_refresher, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

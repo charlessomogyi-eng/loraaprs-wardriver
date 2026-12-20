@@ -10,7 +10,7 @@ L.store(db, L.parse_tnc2("N0CALL-8>APLRT1,WIDE1-1,qAR,W1GATE-10:>old"), now=now 
 L.store(db, L.parse_tnc2("N0CALL-9>APLRT1,TCPIP*,qAC,T2TEST:>net"), now=now - timedelta(hours=2))
 L.store(db, L.parse_tnc2("N0CALL-7>APLRT1,K1DIG-10*,WIDE2-1,qAR,W1GATE-10:>digi"), now=now - timedelta(hours=2))
 db.commit()
-env = dict(os.environ, WARDRIVER_DB=dbp, API_PORT="8799")
+env = dict(os.environ, WARDRIVER_DB=dbp, API_PORT="8799", USAGE_DB=os.path.join(d, "usage.db"))
 p = subprocess.Popen([sys.executable, os.path.join(HERE, "api.py")], env=env, stdout=subprocess.DEVNULL)
 time.sleep(1)
 def get(path, origin=None):
@@ -28,6 +28,13 @@ try:
     assert get("/v1/heard?call=bad%20call")[0] == 400
     assert get("/v1/heard?call=N0CALL-8&since=2020-01-01T00:00:00Z")[0] == 400   # more than 7 days
     assert get("/nope")[0] == 404
+    import sqlite3
+    u = sqlite3.connect(os.path.join(d, "usage.db"))     # only the request that came from loraaprs.io was logged
+    assert u.execute("SELECT call, requests FROM usage").fetchall() == [("N0CALL-8", 1)], u.execute("SELECT * FROM usage").fetchall()
+    get("/v1/heard?call=N0CALL-8", "https://loraaprs.io"); get("/v1/heard?call=K1ABC-9", "https://www.loraaprs.io"); get("/v1/heard?call=bad%20call", "https://loraaprs.io")
+    assert u.execute("SELECT call, requests FROM usage ORDER BY call").fetchall() == [("K1ABC-9", 1), ("N0CALL-8", 2)]
+    assert u.execute("SELECT COUNT(*) FROM usage_days").fetchone()[0] == 2
+    u.close()
     c, b, h = get("/v1/stats?hours=24&grid=fn20", "https://loraaprs.io")
     assert c == 200 and b["totals"]["packets"] == 4 and b["totals"]["digipeated"] == 1 and b["top_digis"][0]["call"] == "K1DIG-10" and b["totals"]["igates"] == 1 and b["top_igates"][0]["call"] == "W1GATE-10", b
     assert len(b["per_hour"]) == 24 and sum(x["packets"] for x in b["per_hour"]) == 4, b["per_hour"]
@@ -37,6 +44,9 @@ try:
     assert A.grid4(40.4, -74.5) == "FN20" and A.grid4(48.85, 2.35) == "JN18" and A.grid4(-33.9, 151.2) == "QF56"
     out = subprocess.run([sys.executable, os.path.join(HERE, "monitor.py"), "print"], env=env, capture_output=True, text=True).stdout
     assert "Packets, last 10 min: 1" in out and "API on the server (HTTP): 200" in out, out
+    assert "Ever seen: 2" in out and "N0CALL-8:" in out and "K1ABC-9:" in out and "NEW" in out, out
+    out2 = subprocess.run([sys.executable, os.path.join(HERE, "monitor.py"), "print"], env=dict(env, USAGE_IGNORE="n0call, W1XYZ"), capture_output=True, text=True).stdout
+    assert "Ever seen: 1" in out2 and "N0CALL-8:" not in out2 and "K1ABC-9:" in out2, out2
 finally:
     p.terminate()
 # stale database -> 503
