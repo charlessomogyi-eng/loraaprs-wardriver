@@ -1091,7 +1091,7 @@ function gridOf(lat, lon) {
   return String.fromCharCode(65 + Math.floor(lon / 20), 65 + Math.floor(lat / 10)) + Math.floor(lon % 20 / 2) + Math.floor(lat % 10);
 }
 const num = n => (n == null ? '—' : Number(n).toLocaleString());
-const pct = (a, b) => (b ? Math.round(a / b * 100) + '%' : '—');
+const pct = (a, b) => (!b ? '—' : a && a / b < .005 ? '<1%' : Math.round(a / b * 100) + '%');
 function stTable(rows, cols) {
   if (!rows.length) return '<div class="note">Nothing yet.</div>';
   return '<table class="st">' + rows.map(r => '<tr>' + cols.map(([k, cls, f]) => `<td class="${cls || ''}">${esc(f ? f(r) : String(r[k]))}</td>`).join('') + '</tr>').join('') + '</table>';
@@ -1120,8 +1120,11 @@ async function loadStats() {
   </div>`;
   if (d.grid) {
     const g = d.grid;
-    html += `<h2>Your area: grid ${esc(g.grid)}</h2><div class="card"><div class="note" style="margin-bottom:6px">${num(g.count)} station${g.count == 1 ? '' : 's'} last heard in this grid square (about 110 × 170 km), ${num(g.igates)} of them iGates. Only the grid square is sent to the server, not your position.</div>`
-      + stTable(g.stations.slice(0, 15), [['call', 'c'], ['', '', r => r.igate ? `iGate · ${num(r.rf_gated_for_others)} gated` : (TOCALLS[r.tocall] || r.tocall)], ['', 'n', r => num(r.packets) + ' pkts']])
+    const isIg = r => r.igate || /^APLRG/.test(r.tocall);
+    g.stations.sort((a, b) => (isIg(b) - isIg(a)) || (b.rf_gated_for_others - a.rf_gated_for_others) || (b.packets - a.packets));
+    const nIg = g.stations.filter(isIg).length;
+    html += `<h2>Your area: grid ${esc(g.grid)}</h2><div class="card"><div class="note" style="margin-bottom:6px">${num(g.count)} station${g.count == 1 ? '' : 's'} last heard in this grid square (about 110 × 170 km), ${num(nIg)} of them iGates. "Gated" counts packets an iGate heard on RF and passed to the internet. Only the grid square is sent to the server, not your position.</div>`
+      + stTable(g.stations.slice(0, 15), [['call', 'c'], ['', '', r => isIg(r) ? (r.rf_gated_for_others ? `iGate · gated ${num(r.rf_gated_for_others)}` : 'iGate · gated nothing') : (TOCALLS[r.tocall] || r.tocall)], ['', 'n', r => num(r.packets) + ' pkts']])
       + (g.count > 15 ? `<div class="note" style="margin-top:6px">Top 15 shown: iGates first, then the busiest.</div>` : '') + '</div>';
   } else {
     html += `<div class="note" style="margin:0 2px 10px">Get a GPS fix to also see the stations in your own grid square.</div>`;
