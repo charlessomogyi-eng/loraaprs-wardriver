@@ -57,6 +57,13 @@ Set `message` to an empty string to clear it. Pages already open pick it up with
 
 The phone screen must stay on: the page holds a Wake Lock, but browsers pause pages when the screen turns off.
 
+## Credits
+
+- Inspired by [MeshMapper](https://meshmapper.net/), the wardriving app for MeshCore. This project was written from scratch and uses none of its code.
+- Tracker firmware by CA2RXU (LoRa APRS Tracker) and F4MLV (the T-Deck build).
+- Maps by [OpenFreeMap](https://openfreemap.org/) with data from OpenStreetMap contributors, satellite imagery by Esri, drawn with [MapLibre GL JS](https://maplibre.org/).
+- Packet data for the Stats tab comes from the APRS-IS network.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
