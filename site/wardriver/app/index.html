@@ -142,6 +142,10 @@
   table.st td { padding:4px 2px; border-bottom:1px solid var(--line); }
   table.st td.n { text-align:right; font-family:var(--mono); color:var(--dim); white-space:nowrap; }
   table.st td.c { font-family:var(--mono); }
+  table.st tr.me td { color:var(--amber); font-weight:700; }
+  table.st td.r { width:26px; color:var(--faint); font-family:var(--mono); }
+  .lb h3 { margin:12px 0 4px; font-size:14px; }
+  .lb h3 small { color:var(--dim); font-weight:400; font-size:12px; }
   h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:18px 2px 8px; }
   h2:first-child { margin-top:4px; }
   .card { background:var(--card); border-radius:12px; padding:12px; margin-bottom:10px; }
@@ -263,6 +267,7 @@
   <!-- CONNECT -->
   <!-- STATS -->
   <section class="pane" id="paneStats"><div class="pad">
+    <div id="lbBody"></div>
     <div class="st-row">
       <button data-h="1">1 h</button><button data-h="6">6 h</button><button data-h="24" class="on">24 h</button>
       <span class="note" id="stWhen" style="margin-left:auto">—</span>
@@ -630,7 +635,7 @@ function showPane(p) {
   if (p === 'Map' && map) setTimeout(() => map.resize(), 0);
   if (p === 'Log') renderLog();
   if (p === 'Hist') renderHistory();
-  if (p === 'Stats') loadStats();
+  if (p === 'Stats') { loadStats(); loadLeaderboard(); }
 }
 
 // ---------- GPS ----------
@@ -1223,6 +1228,48 @@ for (const b of document.querySelectorAll('#paneStats [data-h]')) b.onclick = ()
   for (const x of document.querySelectorAll('#paneStats [data-h]')) x.classList.toggle('on', x === b);
   loadStats();
 };
+
+// ---------- Stats tab: leaderboard, /v1/leaderboard ----------
+let lbDays = 7, lbScope = 'all';
+const kmFmt = km => km.toFixed(1) + ' km (' + (km * 0.621371).toFixed(1) + ' mi)';
+function lbTable(rows, valueFn, me) {
+  if (!rows.length) return '<div class="note">Nobody ranked yet.</div>';
+  return '<table class="st">' + rows.slice(0, 10).map(r =>
+    `<tr class="${me && r.call === me ? 'me' : ''}"><td class="r">${r.rank}</td><td class="c">${esc(r.call)}</td><td class="n">${esc(valueFn(r))}</td></tr>`).join('') + '</table>';
+}
+async function loadLeaderboard() {
+  const box = $('lbBody');
+  if (!$('paneStats').classList.contains('on')) return;
+  const grid = lastFix ? gridOf(lastFix.lat, lastFix.lon) : '';
+  const me = myCall();
+  const scopeGrid = lbScope === 'grid' && grid;
+  let r;
+  try { r = await fetch(`${API_BASE}/v1/leaderboard?days=${lbDays}${scopeGrid ? '&grid=' + grid : ''}${me ? '&call=' + encodeURIComponent(me) : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); }
+  catch (e) { if (!box.innerHTML) box.innerHTML = ''; return; }
+  if (!r.ok) { if (r.status === 404 || r.status === 400) box.innerHTML = ''; return; }      // an older server has no leaderboard yet
+  const d = await r.json();
+  const buttons = `<div class="st-row"><button data-lbd="7" class="${lbDays === 7 ? 'on' : ''}">7 days</button><button data-lbd="30" class="${lbDays === 30 ? 'on' : ''}">30 days</button>
+    <button data-lbs="all" class="${lbScope === 'all' ? 'on' : ''}">Everywhere</button><button data-lbs="grid" class="${lbScope === 'grid' ? 'on' : ''}">${grid ? 'My area (' + esc(grid) + ')' : 'My area (needs GPS)'}</button></div>`;
+  let html = `<div class="lb"><h2>Leaderboard</h2><div class="card">${buttons}`;
+  if (!d.ready) {
+    html += '<div class="note">The server is still counting. Check back in a few minutes.</div>';
+  } else {
+    const y = d.you;
+    html += `<h3>Explorer <small>map squares heard</small></h3>${lbTable(d.explorer, r => num(r.value), me)}`
+      + `<h3>Longest direct hit <small>farthest from an iGate, no digipeater in between</small></h3>${lbTable(d.reach, r => kmFmt(r.value) + (r.reach_igate ? ' · ' + r.reach_igate : ''), me)}`
+      + `<h3>iGates reached <small>different iGates that heard you</small></h3>${lbTable(d.igates, r => num(r.value), me)}`;
+    if (me) {
+      const part = (k, label, f) => y && y[k] ? `${label}: #${y[k].rank} of ${y[k].of} (${f(y[k].value)})` : null;
+      const mine = [part('explorer', 'Explorer', num), part('reach', 'Longest hit', kmFmt), part('igates', 'iGates', num)].filter(Boolean);
+      html += `<div class="note" style="margin-top:10px"><b style="color:var(--text)">${esc(me)}</b> ${mine.length ? mine.join(' · ') : 'is not ranked yet. Drive a route and let an iGate hear you in at least 2 map squares.'}</div>`;
+    }
+    const young = d.history_days < d.days ? ` The server only has ${d.history_days} day${d.history_days === 1 ? '' : 's'} of history so far, so this board is shorter than ${d.days} days.` : '';
+    html += `<div class="note" style="margin-top:10px">Counts only beacons that an iGate heard on RF and put on the internet, so a station driving where no iGate hears it scores nothing. Stations that stay put are left out. Callsigns are not verified, so this is for fun. ${num(d.stations)} stations ranked.${young} Updated ${esc(new Date(d.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.</div>`;
+  }
+  box.innerHTML = html + '</div></div>';
+  for (const b of box.querySelectorAll('[data-lbd]')) b.onclick = () => { lbDays = +b.dataset.lbd; loadLeaderboard(); };
+  for (const b of box.querySelectorAll('[data-lbs]')) b.onclick = () => { lbScope = b.dataset.lbs; loadLeaderboard(); };
+}
 
 // ---------- announcement banner: site/wardriver/status.json (edit it and push to post or clear a message) ----------
 function showNotice(j) {
