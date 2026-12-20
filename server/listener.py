@@ -29,6 +29,9 @@ CONFIG = {
     # u/APL* = every packet whose destination (tocall) starts with APL: the LoRa APRS firmwares.
     "filter": os.environ.get("APRSIS_FILTER", "u/APL*"),
     "db": os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db"),
+    # Packets older than this are deleted once an hour. LoRa APRS worldwide is roughly
+    # 700,000 packets a day, so 30 days is several GB.
+    "keep_days": float(os.environ.get("WARDRIVER_KEEP_DAYS", "30")),
 }
 VERSION = "loraaprs-wardriver-listener 0.1"
 RF_Q = {"qAR", "qAr", "qAO", "qAo"}   # gated from RF by the station after the q construct
@@ -119,6 +122,14 @@ def open_db(path):
     return db
 
 
+def prune(db, keep_days, now=None):
+    """Delete packets older than keep_days. Returns how many were deleted."""
+    cutoff = datetime.fromtimestamp((now or time.time()) - keep_days * 86400, timezone.utc).isoformat(timespec="seconds")
+    n = db.execute("DELETE FROM packets WHERE rx_utc < ?", (cutoff,)).rowcount
+    db.commit()
+    return n
+
+
 def store(db, pkt, now=None):
     pos = parse_position(pkt["info"])
     db.execute(
@@ -143,6 +154,7 @@ def listen(cfg):
         sys.exit("Set APRSIS_LOGIN to your callsign (read-only login, nothing is sent).")
     db = open_db(cfg["db"])
     backoff = 5
+    last_prune = 0
     while True:
         try:
             log(f"connecting to {cfg['server']}:{cfg['port']} filter {cfg['filter']}")
@@ -167,6 +179,11 @@ def listen(cfg):
                     if time.time() - last_commit > 5:
                         db.commit()
                         last_commit = time.time()
+                    if time.time() - last_prune > 3600:
+                        last_prune = time.time()
+                        gone = prune(db, cfg["keep_days"])
+                        if gone:
+                            log(f"deleted {gone} packets older than {cfg['keep_days']:g} days")
                     if n and n % 1000 == 0:
                         log(f"{n} packets stored this connection")
                 db.commit()
@@ -192,6 +209,8 @@ def stats(cfg):
     first, last = q("SELECT MIN(rx_utc), MAX(rx_utc) FROM packets")[0]
     rf, = q("SELECT COUNT(*) FROM packets WHERE rf=1")[0]
     print(f"{total} packets from {first} to {last} (UTC); {rf} heard on RF by an iGate")
+    size = sum(os.path.getsize(cfg["db"] + x) for x in ("", "-wal") if os.path.exists(cfg["db"] + x))
+    print(f"database size: {size / 1e6:.1f} MB (packets kept {cfg['keep_days']:g} days)")
     print(f"stations: {q('SELECT COUNT(DISTINCT src) FROM packets')[0][0]}   iGates: {q('SELECT COUNT(DISTINCT igate) FROM packets WHERE rf=1')[0][0]}")
     print("last hour, busiest iGates:")
     for ig, n in q("SELECT igate, COUNT(*) c FROM packets WHERE rf=1 AND rx_utc > ? GROUP BY igate ORDER BY c DESC LIMIT 10",

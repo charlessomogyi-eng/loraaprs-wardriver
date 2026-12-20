@@ -46,4 +46,12 @@ assert "2 packets" in st and "1 heard on RF" in st, st
 # refuses to run without a login
 r = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "listener.py")], env=dict(env, APRSIS_LOGIN="N0CALL"), capture_output=True, text=True)
 assert r.returncode != 0
+# pruning keeps recent packets, drops old ones
+pdb = L.open_db(os.path.join(d, "p.db"))
+from datetime import datetime, timezone, timedelta
+pk = L.parse_tnc2("N0CALL-8>APLRT1,qAR,W1GATE-10:>x")
+L.store(pdb, pk, now=datetime.now(timezone.utc) - timedelta(days=40))
+L.store(pdb, pk, now=datetime.now(timezone.utc) - timedelta(days=1))
+assert L.prune(pdb, 30) == 1 and pdb.execute("SELECT COUNT(*) FROM packets").fetchone()[0] == 1
+assert "database size" in st
 print("all listener tests passed")

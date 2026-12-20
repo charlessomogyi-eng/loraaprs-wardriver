@@ -27,7 +27,9 @@ APRS-IS may drop one of two connections that log in with the same callsign.
 
 Other settings (in the same env file): `APRSIS_SERVER` (default
 `rotate.aprs2.net`), `APRSIS_PORT` (14580), `APRSIS_FILTER` (`u/APL*`),
-`WARDRIVER_DB` (`/var/lib/loraaprs-wardriver/packets.db`).
+`WARDRIVER_DB` (`/var/lib/loraaprs-wardriver/packets.db`), `WARDRIVER_KEEP_DAYS` (30:
+packets older than this are deleted once an hour; the worldwide LoRa APRS feed is
+roughly 700,000 packets a day).
 
 ## Check it
 
