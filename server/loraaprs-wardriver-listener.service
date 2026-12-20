@@ -1,0 +1,21 @@
+[Unit]
+Description=LoRa APRS Wardriver: read-only APRS-IS listener
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=wardriver
+Group=wardriver
+EnvironmentFile=/etc/loraaprs-wardriver.env
+ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/listener.py
+Restart=always
+RestartSec=10
+# Hardening: it only needs the network and its own data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/loraaprs-wardriver
+
+[Install]
+WantedBy=multi-user.target
