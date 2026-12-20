@@ -77,7 +77,7 @@
   .gpsbox { position:absolute; left:10px; top:10px; z-index:2; background:rgba(27,26,25,.92); border:1px solid var(--line);
             border-radius:10px; padding:6px 10px; font:600 13px var(--mono); color:var(--dim); }
   .gpsbox b { color:var(--text); }
-  .legend { position:absolute; left:10px; bottom:12px; z-index:2; background:rgba(27,26,25,.94); border:1px solid var(--line);
+  .legend { position:absolute; left:10px; bottom:38px; z-index:2; background:rgba(27,26,25,.94); border:1px solid var(--line);
             border-radius:12px; padding:8px 11px; font-size:12px; color:var(--dim); display:grid; gap:4px; }
   .legend.hide { display:none; }
   .sw { display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; }
@@ -131,7 +131,7 @@
   .sess .grow { flex:1; min-width:0; }
   .sess .n { font:12px var(--mono); color:var(--dim); }
   .sess button { background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:13px; }
-  .play { display:none; align-items:center; gap:8px; position:absolute; right:10px; bottom:12px; z-index:2;
+  .play { display:none; align-items:center; gap:8px; position:absolute; right:10px; bottom:38px; z-index:2;
           background:rgba(27,26,25,.96); border:1px solid var(--line); border-radius:999px; padding:5px 6px 5px 12px; font:600 12px var(--mono); color:var(--dim); }
   .play.on { display:flex; }
   .play button { background:var(--amber); color:#1b1206; border:0; border-radius:999px; padding:6px 12px; font-weight:700; }
@@ -141,7 +141,7 @@
   nav button { background:none; border:0; padding:8px 0 7px; color:var(--faint); font-size:11.5px; display:flex; flex-direction:column; align-items:center; gap:3px; }
   nav button svg { width:23px; height:23px; }
   nav button.on { color:var(--amber); }
-  nav button .badge { position:relative; }
+  nav button .badge { position:relative; display:flex; }
   nav button .badge::after { content:''; position:absolute; top:-1px; right:-4px; width:8px; height:8px; border-radius:50%; background:var(--red); display:none; }
   nav button .badge.alert::after { display:block; }
 </style>
@@ -999,15 +999,22 @@ function setOutage(kind) {
                  : kind === 'offline' ? 'No data connection. Logging on your phone still works; iGate results will catch up when you are back online.' : '';
 }
 async function api(path) {
-  const r = await fetch(API_BASE + path, { cache: 'no-store' });
+  const r = await fetch(API_BASE + path, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
   const body = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, body };
 }
+// One failed request is usually a signal blip, so the red bar needs two failed checks in a row
+// (the second one comes 10 s after the first).
+let apiFails = 0, retryTimer = null;
 async function checkHealth() {
+  clearTimeout(retryTimer);
   if (!navigator.onLine) { setOutage('offline'); return; }
-  try { const h = await api('/v1/health'); apiUp = h.ok; }
-  catch (e) { apiUp = false; }
-  setOutage(apiUp ? null : navigator.onLine ? 'down' : 'offline');
+  let ok = false;
+  try { const h = await api('/v1/health'); ok = h.ok; } catch (e) {}
+  if (ok) { apiFails = 0; apiUp = true; setOutage(null); return; }
+  apiFails++;
+  if (apiFails >= 2) { apiUp = false; setOutage(navigator.onLine ? 'down' : 'offline'); }
+  else retryTimer = setTimeout(checkHealth, 10000);
 }
 window.addEventListener('online', checkHealth);
 window.addEventListener('offline', () => setOutage('offline'));
@@ -1027,8 +1034,8 @@ async function checkIgates() {
     if (r.ok) {
       const m = matchIgates(due, r.body.packets || []);
       if (m.size) { for (const [b, list] of m) b.igates = list; saveSession(); render(); }
-    } else if (r.status >= 500) { apiUp = false; setOutage('down'); }
-  } catch (e) { apiUp = false; setOutage(navigator.onLine ? 'down' : 'offline'); }
+    } else if (r.status >= 500) { checkHealth(); }
+  } catch (e) { checkHealth(); }
   igBusy = false;
 }
 setInterval(checkHealth, 120000);
