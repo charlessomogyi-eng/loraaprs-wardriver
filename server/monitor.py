@@ -137,10 +137,14 @@ def send_mail(s):
     m["To"] = os.environ["MAIL_TO"]
     m.set_content(text(s))
     port = int(os.environ.get("SMTP_PORT", "465"))
+    # Connect over IPv4 only: Cloudflare API tokens are usually limited to the
+    # server's IPv4 address, and a dual-stack host would otherwise try IPv6 first
+    # and be refused ("451 Temporary failure checking authorization").
+    v4 = ("0.0.0.0", 0)
     if port == 465:   # implicit TLS (Cloudflare Email Service accepts only this)
-        smtp = smtplib.SMTP_SSL(os.environ["SMTP_HOST"], port, timeout=30)
+        smtp = smtplib.SMTP_SSL(os.environ["SMTP_HOST"], port, timeout=30, source_address=v4)
     else:             # STARTTLS, usually 587
-        smtp = smtplib.SMTP(os.environ["SMTP_HOST"], port, timeout=30)
+        smtp = smtplib.SMTP(os.environ["SMTP_HOST"], port, timeout=30, source_address=v4)
         smtp.starttls()
     with smtp:
         smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASS"])
