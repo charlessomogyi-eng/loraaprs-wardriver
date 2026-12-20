@@ -706,11 +706,39 @@ function handleTnc2(line) {
   if (pkt && kind === 'tx') ev.body = pkt.info;
   record(ev);
 }
+// A long quiet spell, then a new beacon (the Bluetooth link never dropped): ask whether this is still the same drive.
+// Events are always saved at once into the current drive; "Start a new drive" then moves the new ones across.
+const ASK_AFTER_MS = 10 * 60 * 1000;
+let askFrom = null, askThen = null, lastAnswer = 0;
 function record(ev) {
+  const last = session.events.length ? session.events[session.events.length - 1].t : 0;
+  const stale = last && !askFrom && ev.t - last > ASK_AFTER_MS && Date.now() - lastAnswer > ASK_AFTER_MS;
   session.events.push(ev);
   if (myCall()) session.tracker = myCall();
   saveSession();
   if (!view) render();
+  if (stale) showAsk(ev.t, last, null);
+}
+function showAsk(from, last, then) {
+  askFrom = from; askThen = then;
+  const mins = Math.round((Date.now() - last) / 60000);
+  const ago = mins >= 120 ? Math.round(mins / 60) + ' hours' : mins >= 60 ? 'about an hour' : mins + ' minutes';
+  const n = session.events.filter(e => e.kind === 'tx' && e.t < from).length;
+  $('askInfo').textContent = `This drive has ${n} beacon${n === 1 ? '' : 's'}. Its last activity was ${ago} ago.`;
+  $('driveAsk').classList.add('on');
+}
+function finishAsk(startNew) {
+  $('driveAsk').classList.remove('on'); lastAnswer = Date.now();
+  const cut = askFrom, then = askThen; askFrom = null; askThen = null;
+  if (startNew && cut != null) {
+    const old = session, keep = old.events.filter(e => e.t >= cut);
+    old.events = old.events.filter(e => e.t < cut);
+    archive(old);
+    session = newSession(); session.events = keep;
+    if (keep.length) session.started = new Date(keep[0].t).toISOString();
+    saveSession(); closeView(); render(); renderHistory();
+  }
+  if (then) then();
 }
 setInterval(() => {
   let changed = false;
@@ -1022,22 +1050,14 @@ async function onDisconnected() {
   setBt('bad', 'lost. Tap Connect.', 'LOST');
 }
 // Reconnecting after a long gap (a stop, a store visit, another day): ask whether this is the same drive.
-const ASK_AFTER_MS = 10 * 60 * 1000;
 $('bConnect').onclick = () => {
   const last = session.events.length ? session.events[session.events.length - 1].t : 0;
-  if (!navigator.bluetooth || !myCall() || !last || Date.now() - last <= ASK_AFTER_MS) { connect(); return; }
-  const mins = Math.round((Date.now() - last) / 60000);
-  const ago = mins >= 120 ? Math.round(mins / 60) + ' hours' : mins >= 60 ? 'about an hour' : mins + ' minutes';
-  const n = sessionSummary(session).c.tx;
-  $('askInfo').textContent = `This drive has ${n} beacon${n === 1 ? '' : 's'}. Its last activity was ${ago} ago.`;
-  $('driveAsk').classList.add('on');
+  if (!navigator.bluetooth || !myCall() || !last || Date.now() - last <= ASK_AFTER_MS || Date.now() - lastAnswer <= ASK_AFTER_MS) { connect(); return; }
+  showAsk(Date.now(), last, connect);
 };
-$('bAskCont').onclick = () => { $('driveAsk').classList.remove('on'); connect(); };
-$('bAskNew').onclick = () => {
-  $('driveAsk').classList.remove('on');
-  archive(session); session = newSession(); saveSession(); closeView(); render(); renderHistory();
-  connect();
-};
+$('bAskCont').onclick = () => finishAsk(false);
+$('bAskNew').onclick = () => finishAsk(true);
+$('driveAsk').onclick = ev => { if (ev.target === $('driveAsk')) finishAsk(false); };
 $('bDisconnect').onclick = () => { userDisconnect = true; if (device && device.gatt.connected) device.gatt.disconnect(); };
 $('call').addEventListener('change', () => { try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {} });
 
