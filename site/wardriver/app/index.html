@@ -23,6 +23,9 @@
   .beta { display:block; background:#2a1f0c; color:var(--amber); border-bottom:2px solid var(--amber); text-align:center; font-weight:700;
           font-size:13px; padding:6px 10px; text-decoration:none; }
   .beta b { letter-spacing:.12em; margin-right:6px; }
+  .notice { display:none; background:#1d2a36; color:#cfe3f5; border-bottom:1px solid #2c4256; font-size:13px; padding:8px 12px; line-height:1.4; }
+  .notice.on { display:block; }
+  .notice.warn { background:#2a1f0c; color:#f1c27a; border-bottom-color:#5a4318; }
   .outage { display:none; background:#3a1d1c; color:#ffd2cf; border-bottom:1px solid #5a2b29; font-size:13px; padding:8px 12px; line-height:1.4; }
   .outage.on { display:block; }
   .outage.off { background:#252423; color:var(--dim); border-bottom-color:var(--line); }
@@ -86,6 +89,9 @@
   .layers.on { display:block; }
   .layers button { display:block; width:100%; text-align:left; background:none; border:0; padding:9px 10px; border-radius:8px; }
   .layers button.on { background:var(--card); color:var(--amber); }
+  .mapnote { position:absolute; left:10px; top:54px; z-index:2; display:none; background:rgba(27,26,25,.94); border:1px solid var(--line);
+             border-radius:10px; padding:5px 10px; font-size:12px; color:var(--dim); }
+  .mapnote.on { display:block; }
   .nomap { position:absolute; inset:0; display:none; place-items:center; text-align:center; padding:30px; color:var(--dim); }
   .nomap.on { display:grid; }
   .maplibregl-popup-content { background:var(--card); color:var(--text); border-radius:10px; padding:10px 12px; font-size:13px; box-shadow:0 4px 16px #000a; }
@@ -148,6 +154,7 @@
 </head>
 <body>
 <a class="beta" id="betaBar" href="mailto:wardriver@loraaprs.io"><b>BETA</b>Please report bugs, issues and concerns ›</a>
+<div class="notice" id="notice" role="status"></div>
 <div class="outage" id="outage" role="status"></div>
 
 <div class="top">
@@ -175,6 +182,7 @@
     <div id="map"></div>
     <div class="nomap" id="nomap"><div><b>Map not loaded.</b><br>The map needs a data connection to load. Logging still works: beacons, echoes and GPS are saved and appear in Log.</div></div>
     <div class="gpsbox" id="gpsbox">GPS <b>—</b></div>
+    <div class="mapnote" id="mapnote">Basemap not available. Your beacons still plot.</div>
     <div class="mapbtns">
       <button id="bFollow" class="on" title="Follow my position" aria-label="Follow my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
       <button id="bLayers" title="Map style" aria-label="Map style"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
@@ -802,6 +810,9 @@ $('bPlay').onclick = () => {
 };
 
 // ---------- map ----------
+// A plain dark background, used when the basemap cannot be loaded (no signal), so squares and beacons still draw.
+const OFFLINE_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#161514' } }] };
+let styleFallback = false;
 let map = null, mapReady = false, meMarker = null, stnMarkers = new Map(), popup = null, firstFix = true;
 const CELL_COLORS = ['match', ['get', 'state'], 'heard', '#4fb06d', 'missed', '#d9534f', '#e08c1a'];
 function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
@@ -813,7 +824,14 @@ function initMap() {
   } catch (e) { $('nomap').classList.add('on'); return; }
   map.touchZoomRotate.disableRotation();
   map.on('style.load', addLayers);
-  map.on('error', e => { if (!mapReady) console.warn('map', e && e.error); });
+  map.on('error', e => {
+    if (!mapReady) console.warn('map', e && e.error);
+    // The style itself failed to load (not just a tile): fall back to the plain background.
+    if (!styleFallback && !map.isStyleLoaded() && !(e && e.sourceId)) {
+      styleFallback = true; $('mapnote').classList.add('on');
+      map.setStyle(OFFLINE_STYLE, { diff: false });
+    }
+  });
   map.on('dragstart', e => { if (e.originalEvent) { follow = false; $('bFollow').classList.remove('on'); } });
   map.on('click', 'cells-fill', e => {
     const p = e.features[0].properties, by = JSON.parse(p.by || '{}');
@@ -908,7 +926,7 @@ for (const b of $('layers').querySelectorAll('button')) {
     settings.style = b.dataset.style; saveSettings();
     for (const x of $('layers').querySelectorAll('button')) x.classList.toggle('on', x === b);
     $('layers').classList.remove('on');
-    if (map) { mapReady = false; map.setStyle(STYLES[settings.style]); }
+    if (map) { mapReady = false; styleFallback = false; $('mapnote').classList.remove('on'); map.setStyle(STYLES[settings.style]); }
   };
 }
 $('legend').classList.toggle('hide', !settings.legend); $('bLegend').classList.toggle('on', settings.legend);
@@ -1038,6 +1056,37 @@ async function checkIgates() {
   } catch (e) { checkHealth(); }
   igBusy = false;
 }
+// ---------- announcement banner: site/wardriver/status.json (edit it and push to post or clear a message) ----------
+function showNotice(j) {
+  const msg = j && typeof j.message === 'string' ? j.message.trim().slice(0, 400) : '';
+  const until = j && j.until ? Date.parse(j.until) : NaN;
+  const live = msg && !(Number.isFinite(until) && until <= Date.now());
+  const el = $('notice');
+  el.textContent = live ? msg : '';
+  el.classList.toggle('on', !!live);
+  el.classList.toggle('warn', !!live && j.level === 'warn');
+}
+async function checkNotice() {
+  try {
+    const r = await fetch(new URL('../status.json', location.href), { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (r.status === 404) { showNotice(null); return; }
+    if (r.ok) showNotice(await r.json());
+  } catch (e) { /* keep whatever is showing */ }
+}
+window.addEventListener('online', checkNotice);
+setInterval(checkNotice, 300000);
+checkNotice();
+
+// ---------- offline copy (sw.js): the page and the map library open even without a connection ----------
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
+      const urls = [...document.querySelectorAll('script[src^="http"], link[rel="stylesheet"][href^="http"]')].map(el => el.src || el.href);
+      if (reg.active && urls.length) reg.active.postMessage({ cache: urls });
+    }).catch(() => {});
+  });
+}
+
 setInterval(checkHealth, 120000);
 setInterval(checkIgates, 30000);
 checkHealth().then(checkIgates);

@@ -20,6 +20,8 @@ digipeater would help most.
 | `site/wardriver/index.html` | The wardriver guide |
 | `site/wardriver/app/index.html` | Single-file phone page (Chrome on Android, Web Bluetooth). Tabs: Map, Log, History, Connect, Settings. Connects to a tracker over BLE, logs beacons with GPS, matches digi repeats, colors coverage squares on a MapLibre map, exports and replays drives as NDJSON. |
 | `test/parser.test.js` | Tests for the pure code inside the page: KISS / AX.25 / RXT parsing, APRS positions, coverage squares, NDJSON. Run `node test/parser.test.js`. |
+| `site/wardriver/app/sw.js` | Offline copy: saves the page and the map library so the page opens without a connection. The network always comes first, so updates are never held back. |
+| `site/wardriver/status.json` | Announcement banner for the phone page (see below) |
 | `wrangler.jsonc` | Cloudflare Worker config (static files only) |
 
 ## How it works (planned)
@@ -30,6 +32,18 @@ digipeater would help most.
    which beacons reached the internet through an RF iGate, and an API the phone page asks.
    A public coverage map comes next.
 3. **Native Android app** (later): for screen-off, background logging.
+
+## Announcements
+
+To show a message at the top of the phone page, edit `site/wardriver/status.json` and push to `main`:
+
+```json
+{ "message": "Planned maintenance tonight 10 PM to midnight.", "level": "warn", "until": "2026-12-21T05:00:00Z" }
+```
+
+`level` is `info` (blue) or `warn` (amber). `until` is optional (UTC); the message hides itself after that time.
+Set `message` to an empty string to clear it. Pages already open pick it up within 5 minutes. The red
+"technical issues" bar is separate: the page shows it by itself when the server does not answer.
 
 ## Requirements for the phone page
 
