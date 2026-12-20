@@ -7,6 +7,8 @@ d = tempfile.mkdtemp(); dbp = os.path.join(d, "p.db")
 db = L.open_db(dbp); now = datetime.now(timezone.utc)
 L.store(db, L.parse_tnc2("N0CALL-8>APLRT1,WIDE1-1,qAR,W1GATE-10:=/5L!!<*e7>7P["), now=now - timedelta(minutes=2))
 L.store(db, L.parse_tnc2("N0CALL-8>APLRT1,WIDE1-1,qAR,W1GATE-10:>old"), now=now - timedelta(hours=3))
+L.store(db, L.parse_tnc2("N0CALL-9>APLRT1,TCPIP*,qAC,T2TEST:>net"), now=now - timedelta(hours=2))
+L.store(db, L.parse_tnc2("N0CALL-7>APLRT1,K1DIG-10*,WIDE2-1,qAR,W1GATE-10:>digi"), now=now - timedelta(hours=2))
 db.commit()
 env = dict(os.environ, WARDRIVER_DB=dbp, API_PORT="8799")
 p = subprocess.Popen([sys.executable, os.path.join(HERE, "api.py")], env=env, stdout=subprocess.DEVNULL)
@@ -27,8 +29,8 @@ try:
     assert get("/v1/heard?call=N0CALL-8&since=2020-01-01T00:00:00Z")[0] == 400   # more than 7 days
     assert get("/nope")[0] == 404
     c, b, h = get("/v1/stats?hours=24&grid=fn20", "https://loraaprs.io")
-    assert c == 200 and b["totals"]["packets"] == 2 and b["totals"]["igates"] == 1 and b["top_igates"][0]["call"] == "W1GATE-10", b
-    assert len(b["per_hour"]) == 24 and sum(x["packets"] for x in b["per_hour"]) == 2, b["per_hour"]
+    assert c == 200 and b["totals"]["packets"] == 4 and b["totals"]["digipeated"] == 1 and b["top_digis"][0]["call"] == "K1DIG-10" and b["totals"]["igates"] == 1 and b["top_igates"][0]["call"] == "W1GATE-10", b
+    assert len(b["per_hour"]) == 24 and sum(x["packets"] for x in b["per_hour"]) == 4, b["per_hour"]
     assert b["grid"]["grid"] == "FN20" and b["new_stations_ready"] is False, b.get("grid")
     assert get("/v1/stats?hours=5")[0] == 400 and get("/v1/stats?grid=ZZ99")[0] == 400
     import api as A

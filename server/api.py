@@ -116,7 +116,8 @@ def compute_stats(hours):
             if rf:
                 n_rf += 1; per_hour_rf[h] += 1
                 if ig: igate_rf[ig] += 1
-            used = [x[:-1] for x in (path or "").split(",") if x.endswith("*")]
+            # A used hop ends in *; TCPIP*/TCPXX* mark internet-originated packets, not a digipeater.
+            used = [x[:-1] for x in (path or "").split(",") if x.endswith("*") and not x.startswith(("TCPIP", "TCPXX"))]
             if used:
                 n_digi += 1
                 for d in used:
