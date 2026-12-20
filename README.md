@@ -23,6 +23,7 @@ digipeater would help most.
 | Stats tab | Network overview from the server (`/v1/stats`): packets, stations, iGates, packets per hour, busiest iGates, digipeaters and stations, software, stations in your own grid square. |
 | `site/wardriver/app/sw.js` | Offline copy: saves the page and the map library so the page opens without a connection. The network always comes first, so updates are never held back. |
 | `site/wardriver/status.json` | Announcement banner for the phone page (see below) |
+| `site/wardriver/og.png` | 1200x630 preview image shown when the page link is shared |
 | `wrangler.jsonc` | Cloudflare Worker config (static files only) |
 
 ## How it works (planned)
