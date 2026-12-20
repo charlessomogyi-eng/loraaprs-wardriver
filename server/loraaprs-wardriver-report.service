@@ -1,0 +1,9 @@
+[Unit]
+Description=LoRa APRS Wardriver: email a health report
+
+[Service]
+Type=oneshot
+User=wardriver
+Group=wardriver
+EnvironmentFile=/etc/loraaprs-wardriver.env
+ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/monitor.py report

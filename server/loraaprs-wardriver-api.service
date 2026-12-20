@@ -1,0 +1,19 @@
+[Unit]
+Description=LoRa APRS Wardriver: read-only HTTP API (127.0.0.1:8787, published by Cloudflare Tunnel)
+After=network.target loraaprs-wardriver-listener.service
+
+[Service]
+User=wardriver
+Group=wardriver
+EnvironmentFile=/etc/loraaprs-wardriver.env
+ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/api.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/loraaprs-wardriver
+
+[Install]
+WantedBy=multi-user.target

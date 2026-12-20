@@ -1,13 +1,19 @@
 # Wardriver server
 
-Server side of the LoRa APRS Wardriver. Today it is one piece: a **read-only
-APRS-IS listener** that stores every packet from LoRa APRS stations
+Server side of the LoRa APRS Wardriver:
+
+- `listener.py`: a **read-only APRS-IS listener** that stores every packet from LoRa APRS stations
 (tocall `APL*`) in SQLite, with the iGate that gated it and whether it was heard
 on RF (`qAR`/`qAO`) or arrived over the internet (`qAC`). It logs in with
-passcode `-1` and never sends anything.
+passcode `-1` and never sends anything. systemd restarts it if APRS-IS goes
+quiet for 5 minutes (watchdog).
+- `api.py`: a small read-only HTTP API on `127.0.0.1:8787`, published as
+  `https://api.loraaprs.io` through a Cloudflare Tunnel. `GET /v1/health`,
+  `GET /v1/heard?call=N0CALL-8&since=...&until=...` (ISO times, at most 7 days).
+- `monitor.py`: a health check every 5 minutes that pings Healthchecks.io (so you
+  hear about it even if the whole machine dies), and an emailed report 4 times a day.
 
-Next pieces: match a wardriver's beacons to these iGate hearings, an API for the
-phone page, and a public coverage map.
+Next: a public coverage map.
 
 Python 3 standard library only, no packages to install.
 
@@ -31,6 +37,28 @@ Other settings (in the same env file): `APRSIS_SERVER` (default
 packets older than this are deleted once an hour; the worldwide LoRa APRS feed is
 roughly 700,000 packets a day).
 
+## API, monitor and reports
+
+```
+sudo cp /opt/loraaprs-wardriver/server/*.service /opt/loraaprs-wardriver/server/*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now loraaprs-wardriver-api loraaprs-wardriver-check.timer loraaprs-wardriver-report.timer
+```
+
+Add to `/etc/loraaprs-wardriver.env` (then `sudo chown root:wardriver` and
+`sudo chmod 640` it, since it holds a mail password):
+
+```
+HC_PING_URL=https://hc-ping.com/your-check-uuid
+PUBLIC_HEALTH_URL=https://api.loraaprs.io/v1/health
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=you@example.com
+SMTP_PASS=app-password
+MAIL_FROM=you@example.com
+MAIL_TO=you@example.com
+```
+
 ## Check it
 
 ```
@@ -49,4 +77,5 @@ sudo systemctl restart loraaprs-wardriver-listener
 
 ```
 python3 server/test_listener.py
+python3 server/test_api.py
 ```

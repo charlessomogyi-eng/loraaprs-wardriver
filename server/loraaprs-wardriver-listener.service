@@ -7,6 +7,10 @@ After=network-online.target
 User=wardriver
 Group=wardriver
 EnvironmentFile=/etc/loraaprs-wardriver.env
+Type=notify
+NotifyAccess=main
+# If nothing arrives from APRS-IS for 5 minutes (keepalives come every ~20 s), systemd restarts it.
+WatchdogSec=300
 ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/listener.py
 Restart=always
 RestartSec=10

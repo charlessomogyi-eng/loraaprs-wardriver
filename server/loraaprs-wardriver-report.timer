@@ -1,0 +1,9 @@
+[Unit]
+Description=Email the LoRa APRS Wardriver health report 4 times a day
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target

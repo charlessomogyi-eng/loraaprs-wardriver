@@ -145,6 +145,21 @@ def store(db, pkt, now=None):
 
 
 # ---------------------------------------------------------------- APRS-IS
+def sd_notify(msg):
+    """Tell systemd we are alive (Type=notify with WatchdogSec). No-op outside systemd."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect(addr)
+            s.sendall(msg.encode())
+    except OSError:
+        pass
+
+
 def log(msg):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
 
@@ -155,6 +170,7 @@ def listen(cfg):
     db = open_db(cfg["db"])
     backoff = 5
     last_prune = 0
+    sd_notify("READY=1")
     while True:
         try:
             log(f"connecting to {cfg['server']}:{cfg['port']} filter {cfg['filter']}")
@@ -165,6 +181,7 @@ def listen(cfg):
                 n, last_commit = 0, time.time()
                 for line in f:
                     line = line.rstrip("\r\n")
+                    sd_notify("WATCHDOG=1")   # anything from the server, keepalives included
                     if not line:
                         continue
                     if line.startswith("#"):
