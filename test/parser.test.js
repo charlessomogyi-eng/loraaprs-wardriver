@@ -117,4 +117,23 @@ assert.deepStrictEqual(back.events, sess.events);
 assert.deepStrictEqual(c.fromNdjson(JSON.stringify(sess, null, 1)).events, sess.events);
 assert.strictEqual(c.hex([0xc0, 0x0a]), 'c0 0a');
 
+// --- iGate hearings from the server count as heard ---
+const T = Date.parse('2026-01-01T12:00:00Z');
+const bA = { kind: 'tx', t: T, body: '!4930.00N/07245.00W>a', heard: false, fix: fx(49.5, -72.75) };
+const bB = { kind: 'tx', t: T + 60000, body: '!4930.00N/07245.00W>b', heard: false, fix: fx(49.6, -72.75) };
+const pk = [
+  { rx_utc: '2026-01-01T12:00:03+00:00', rf: 1, igate: 'W1GATE-10', info: bA.body },
+  { rx_utc: '2026-01-01T12:00:04+00:00', rf: 1, igate: 'W1GATE-10', info: bA.body },   // duplicate gate listed once
+  { rx_utc: '2026-01-01T12:00:05+00:00', rf: 0, igate: 'T2TEST', info: bA.body },      // internet, not RF: ignored
+  { rx_utc: '2026-01-01T12:30:00+00:00', rf: 1, igate: 'W1GATE-11', info: bB.body },   // far too late: ignored
+];
+const mi = c.matchIgates([bA, bB], pk);
+assert.deepStrictEqual(mi.get(bA), ['W1GATE-10']);
+assert.strictEqual(mi.has(bB), false);
+bA.igates = mi.get(bA);
+const cs = c.summarizeCells([bA, bB]);
+const ca = cs.find(x => x.key === c.cellOf(49.5, -72.75));
+assert.strictEqual(ca.state, 'heard'); assert.deepStrictEqual(ca.by, { 'W1GATE-10 (iGate)': 1 });
+assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed');
+
 console.log('all parser tests passed');

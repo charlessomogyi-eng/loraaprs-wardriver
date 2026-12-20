@@ -29,8 +29,8 @@
 <main>
   <div class="wrap guide">
     <div class="construction" role="note">
-      <b>Under construction</b>
-      <span>The wardriver is not released yet. Expect rough edges.</span>
+      <b>Beta</b>
+      <span>The wardriver works, but it is new. Please report bugs, issues and concerns to <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback">wardriver@loraaprs.io</a>, or with the ! button in the app.</span>
     </div>
 
     <div class="hero" style="padding-top:34px;padding-bottom:10px">
@@ -53,14 +53,14 @@
     </div>
 
     <div class="banner">
-      <p><b>Under construction: the wardriver is not released yet.</b> This is a test build. On our bench it connected to a T-Deck Plus over Bluetooth, logged its beacons, and turned green when a nearby digipeater repeated one. It has not been on a real drive yet. Want coverage prediction now? The <a href="/rfplanner/">RF planner</a> is live. Found a bug? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report it</a>.</p>
+      <p><b>Beta.</b> This is a test release. On our bench it connected to a T-Deck Plus over Bluetooth, logged its beacons, and turned green when a nearby digipeater repeated one. It has not been on a real drive yet. Want coverage prediction now? The <a href="/rfplanner/">RF planner</a> is live. Found a bug? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report it</a>.</p>
     </div>
 
     <section id="does" class="part">
       <h2>What it does, and what it does not</h2>
       <ul class="plain">
         <li><b>It listens to your tracker over Bluetooth LE.</b> When the tracker beacons, the page logs it with your phone's GPS position and time.</li>
-        <li><b>It marks each beacon.</b> Green if the tracker hears a digipeater repeat it within about 45 seconds, red if not, amber while it is still waiting. Each beacon also colors a square on the map, so you see where you were heard.</li>
+        <li><b>It marks each beacon.</b> Green if the tracker hears a digipeater repeat it within about 45 seconds, or if an iGate heard it on RF and put it on the internet (our server checks APRS-IS for you). Red if neither happened, amber while it is still waiting. Each beacon also colors a square on the map, so you see where you were heard.</li>
         <li><b>The log stays on your phone.</b> Nothing is uploaded. You can export a drive as an NDJSON file (one line per event) and open it again later to play it back.</li>
       </ul>
       <div class="callout"><b>It does not transmit.</b> The tracker sends its own beacons, so the tracker needs its own GPS fix (or another way to beacon). A T3 set up the phone-GPS way, with GPS disabled, will not beacon on its own and gives you nothing to log.</div>
@@ -134,7 +134,7 @@
 
     <section id="log" class="part">
       <h2>Reading the log</h2>
-      <p class="sub">A beacon turns green if the tracker hears it repeated within about 45 seconds. If that never happens, it turns red. Red does not prove nobody heard you: some digipeaters are set to repeat only certain paths, and an iGate may still have put your beacon on the internet. Internet checks come with the coverage server.</p>
+      <p class="sub">A beacon turns green if the tracker hears it repeated within about 45 seconds. If that never happens, it turns red. While you have a data connection, the page also asks our server whether an iGate heard the beacon on RF and put it on the internet; if one did, the beacon turns green too. Red means neither a repeat nor an iGate. Some digipeaters are set to repeat only certain paths, so a missing repeat alone does not mean nobody could hear you.</p>
       <div class="legend">
         <span><i style="background:var(--good)"></i>Heard and repeated</span>
         <span><i style="background:#d9534f"></i>Not heard</span>

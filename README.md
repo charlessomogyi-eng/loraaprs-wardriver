@@ -8,7 +8,8 @@ that point turns **green**. If nothing heard it, it turns **red**. Over time you
 get a real map of where LoRa APRS works in your area, and where an iGate or
 digipeater would help most.
 
-> **Status: under construction.** The phone page has been tested on the bench
+> **Status: beta.** Please report bugs, issues and concerns to wardriver@loraaprs.io.
+> The phone page has been tested on the bench
 > with a T-Deck Plus (F4MLV firmware): Bluetooth link, own beacons, other stations,
 > and a green beacon from a real digipeater repeat. It has not been on a real drive yet.
 
@@ -25,9 +26,9 @@ digipeater would help most.
 
 1. **Phone page** (built, bench-tested with a T-Deck Plus): connects to the tracker over
    Bluetooth, records each beacon with GPS, and shows green/red live from digi echoes.
-2. **Server** (not built yet): a read-only APRS-IS listener that records which of
-   your beacons reached the internet through an RF iGate, matches missed beacons,
-   and draws a public coverage map.
+2. **Server** (running, see [server/](server/)): a read-only APRS-IS listener that records
+   which beacons reached the internet through an RF iGate, and an API the phone page asks.
+   A public coverage map comes next.
 3. **Native Android app** (later): for screen-off, background logging.
 
 ## Requirements for the phone page

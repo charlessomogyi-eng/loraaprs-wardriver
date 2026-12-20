@@ -20,15 +20,32 @@
   a { color:var(--amber); }
   button { font:inherit; color:inherit; }
 
-  .uc { background:#2a1f0c; color:var(--amber); border-bottom:2px solid var(--amber); text-align:center; font-weight:800;
-        letter-spacing:.12em; font-size:13px; padding:5px 8px; }
+  .beta { display:block; background:#2a1f0c; color:var(--amber); border-bottom:2px solid var(--amber); text-align:center; font-weight:700;
+          font-size:13px; padding:6px 10px; text-decoration:none; }
+  .beta b { letter-spacing:.12em; margin-right:6px; }
+  .outage { display:none; background:#3a1d1c; color:#ffd2cf; border-bottom:1px solid #5a2b29; font-size:13px; padding:8px 12px; line-height:1.4; }
+  .outage.on { display:block; }
+  .outage.off { background:#252423; color:var(--dim); border-bottom-color:var(--line); }
+  .ico { width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--card2); color:var(--text);
+         font:800 17px Inter, system-ui, sans-serif; display:grid; place-items:center; padding:0; flex:none; text-decoration:none; }
+  .ico.warn { color:var(--amber); border-color:#6b4a18; }
+  .howto { position:fixed; inset:0; z-index:50; background:#000b; display:none; align-items:flex-end; justify-content:center; }
+  .howto.on { display:flex; }
+  .howto .sheet { background:var(--bar); border-top:2px solid var(--amber); border-radius:18px 18px 0 0; width:100%; max-width:640px;
+                  max-height:90%; overflow:auto; padding:18px 18px calc(18px + env(safe-area-inset-bottom)); }
+  .howto h3 { margin:0 0 4px; font-size:20px; }
+  .howto ol { padding-left:0; list-style:none; counter-reset:s; margin:14px 0; }
+  .howto li { counter-increment:s; position:relative; padding:0 0 12px 40px; color:var(--dim); font-size:14px; line-height:1.45; }
+  .howto li::before { content:counter(s); position:absolute; left:0; top:0; width:28px; height:28px; border-radius:50%; background:var(--card);
+                      color:var(--amber); font:700 14px var(--mono); display:grid; place-items:center; }
+  .howto li b { color:var(--text); }
 
   /* top bar */
   .top { background:var(--bar); padding:10px 12px 8px; border-bottom:1px solid var(--line); }
   .top-row { display:flex; align-items:center; gap:10px; }
   .brand { font-weight:700; font-size:17px; letter-spacing:.01em; }
   .brand small { display:block; font-weight:500; font-size:12px; color:var(--dim); }
-  .chips { margin-left:auto; display:flex; gap:6px; }
+  .chips { margin-left:auto; display:flex; gap:6px; align-items:center; }
   .chip { display:flex; align-items:center; gap:5px; background:var(--card2); border:1px solid var(--line); border-radius:999px;
           padding:4px 9px; font:600 12px var(--mono); color:var(--dim); white-space:nowrap; }
   .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
@@ -130,14 +147,17 @@
 </style>
 </head>
 <body>
-<div class="uc">UNDER CONSTRUCTION · TEST BUILD</div>
+<a class="beta" id="betaBar" href="mailto:wardriver@loraaprs.io"><b>BETA</b>Please report bugs, issues and concerns ›</a>
+<div class="outage" id="outage" role="status"></div>
 
 <div class="top">
   <div class="top-row">
-    <div class="brand">Wardriver<small id="subtitle">LoRa APRS coverage · 433.775 MHz</small></div>
+    <div class="brand">Wardriver<small id="subtitle">LoRa APRS coverage</small></div>
     <div class="chips">
       <div class="chip" id="chipBt"><span class="dot" id="dotBt"></span><span id="txtBt">BT</span></div>
       <div class="chip" id="chipGps"><span class="dot" id="dotGps"></span><span id="txtGps">GPS</span></div>
+      <button class="ico" id="bHelp" title="How to use the wardriver" aria-label="How to use the wardriver">?</button>
+      <a class="ico warn" id="bReport" title="Report a bug, issue or concern" aria-label="Report a bug, issue or concern" href="mailto:wardriver@loraaprs.io">!</a>
     </div>
   </div>
   <div class="counters">
@@ -184,7 +204,7 @@
       <button data-f="bad">Unparsed</button>
     </div>
     <ul id="log"></ul>
-    <p class="note">Green: a digipeater was heard repeating the beacon within the answer window. Red: no repeat came back to the tracker. That does not prove nobody heard you: an iGate may still have put it on the internet. Internet checks come with the coverage server.</p>
+    <p class="note">Green: a digipeater was heard repeating the beacon, or an iGate heard it on RF and put it on the internet (the server checks this every 30 seconds while you have a data connection). Red: neither happened yet. Amber: still waiting for an answer.</p>
   </div></section>
 
   <!-- HISTORY -->
@@ -264,6 +284,19 @@
     </div>
   </div></section>
 </main>
+
+<div class="howto" id="howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle"><div class="sheet">
+  <h3 id="howtoTitle">How the wardriver works</h3>
+  <div class="note">Drive with a LoRa APRS tracker, and this page shows where your beacons were heard. It is a beta: please report anything odd with the <b style="color:var(--amber)">!</b> button.</div>
+  <ol>
+    <li><b>Set up your tracker.</b> It needs its own GPS and must beacon on its own. Turn its Bluetooth on (BLE, KISS). Trackers running CA2RXU firmware or a fork of it work.</li>
+    <li><b>Connect.</b> On the Connect tab, enter the tracker's callsign with SSID, tap Connect, and pick it in Chrome's list. The first time, allow your location (Precise) and "Nearby devices".</li>
+    <li><b>Drive with the screen on.</b> Use the Map tab. Each beacon colors a square: <span style="color:var(--green)">green</span> means heard (a digipeater repeated it, or an iGate put it on the internet), <span style="color:var(--red)">red</span> means nothing heard, <span style="color:var(--amber)">amber</span> means still waiting.</li>
+    <li><b>Keep your drive.</b> History saves past drives on this phone and exports them as files.</li>
+  </ol>
+  <div class="note" style="margin-bottom:14px">APRS is public: your beacons and their positions show on sites such as aprs.fi. Chrome on Android only; iPhones cannot use Web Bluetooth.</div>
+  <div class="btnrow"><button class="btn" id="bHowtoOk">Got it</button><a class="btn sec" href="/wardriver/" style="text-decoration:none">Full guide</a></div>
+</div></div>
 
 <nav id="nav">
   <button data-p="Map" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>Map</button>
@@ -411,7 +444,8 @@ function cellBounds(key) {
   return { west: lon(x), east: lon(x + 1), north: lat(y), south: lat(y + 1) };
 }
 
-// Summarise own beacons per cell. heard = at least one beacon in the cell was heard.
+// Summarise own beacons per cell. heard = at least one beacon in the cell was heard:
+// repeated by a digipeater (e.heard) or gated to APRS-IS by an iGate (e.igates).
 // Beacons with no fix, or a fix worse than maxAcc metres, are left out of the map.
 function summarizeCells(events, maxAcc = 100) {
   const cells = new Map();
@@ -420,7 +454,12 @@ function summarizeCells(events, maxAcc = 100) {
     const k = cellOf(e.fix.lat, e.fix.lon);
     const c = cells.get(k) || { key: k, beacons: 0, heard: 0, missed: 0, pending: 0, by: {} };
     c.beacons++;
-    if (e.heard === true) { c.heard++; for (const x of e.echoes || []) for (const b of x.by || []) c.by[b] = (c.by[b] || 0) + 1; }
+    const ig = e.igates || [];
+    if (e.heard === true || ig.length) {
+      c.heard++;
+      for (const x of e.echoes || []) for (const b of x.by || []) c.by[b] = (c.by[b] || 0) + 1;
+      for (const g of ig) c.by[g + ' (iGate)'] = (c.by[g + ' (iGate)'] || 0) + 1;
+    }
     else if (e.heard === false) c.missed++;
     else c.pending++;
     cells.set(k, c);
@@ -447,14 +486,33 @@ function fromNdjson(text) {
   return s;
 }
 
+// Match APRS-IS hearings (from the server's /v1/heard) to own beacons by their info field.
+// A hearing counts if it arrived within windowMs after the beacon. Only RF-gated hearings count.
+function matchIgates(beacons, packets, windowMs = 120000) {
+  const out = new Map();
+  for (const p of packets) {
+    if (!p.rf || !p.igate) continue;
+    const t = Date.parse(p.rx_utc);
+    for (const b of beacons) {
+      if (b.body !== p.info || t < b.t - 5000 || t > b.t + windowMs) continue;
+      const list = out.get(b) || [];
+      if (!list.includes(p.igate)) list.push(p.igate);
+      out.set(b, list);
+    }
+  }
+  return out;
+}
+
 function hex(bytes) { return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' '); }
 
-if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, toNdjson, fromNdjson, hex };
+if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'test build 2026-12-20';
+const APP_VERSION = 'beta 2026-12-20';
+const API_BASE = 'https://api.loraaprs.io';
+const HOWTO_KEY = 'lora-wardrive-howto-seen-v1';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
 const NUS_SVC  = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const CUR_KEY = 'lora-wardrive-session-v1', HIST_KEY = 'lora-wardrive-drives-v1', SET_KEY = 'lora-wardrive-settings-v1', CALL_KEY = 'lora-wardrive-call';
@@ -501,7 +559,7 @@ function toast(msg) { alert(msg); }
 function setBt(cls, text, chip) {
   setDot(['dotBt', 'dotBt2'], cls);
   $('bleStatus').textContent = 'Bluetooth: ' + text;
-  $('txtBt').textContent = chip;
+  $('txtBt').textContent = chip.length > 6 ? 'BT' : chip;
   $('connBadge').classList.toggle('alert', cls === 'bad');
 }
 function setWake(cls, text) { setDot(['dotWake'], cls); $('wakeStatus').textContent = 'Screen: ' + text; }
@@ -606,10 +664,11 @@ function shown() {
   if (!view) return session.events;
   return view.cutoff == null ? view.session.events : view.session.events.filter(e => e.t <= view.cutoff);
 }
+function isHeard(e) { return e.heard === true || !!(e.igates && e.igates.length); }
 function counts(ev) {
   let tx = 0, heard = 0, missed = 0, rx = 0;
   for (const e of ev) {
-    if (e.kind === 'tx') { tx++; if (e.heard === true) heard++; else if (e.heard === false) missed++; }
+    if (e.kind === 'tx') { tx++; if (isHeard(e)) heard++; else if (e.heard === false) missed++; }
     else if (e.kind === 'rx') rx++;
   }
   return { tx, heard, missed, rx };
@@ -631,7 +690,12 @@ for (const b of $('filters').querySelectorAll('button')) b.onclick = () => {
 function title(e) {
   if (e.kind === 'tx') {
     const by = [...new Set((e.echoes || []).flatMap(x => x.by))].join(', ');
-    return e.heard === true ? `My beacon · repeated by ${esc(by || 'a digipeater')}` : e.heard === false ? 'My beacon · no repeat heard' : 'My beacon · waiting for a repeat…';
+    const ig = (e.igates || []).join(', ');
+    const parts = [];
+    if (e.heard === true) parts.push(`repeated by ${esc(by || 'a digipeater')}`);
+    if (ig) parts.push(`gated by ${esc(ig)} (iGate)`);
+    if (parts.length) return 'My beacon · ' + parts.join(' · ');
+    return e.heard === false ? 'My beacon · nothing heard yet' : 'My beacon · waiting…';
   }
   if (e.kind === 'echo') {
     let s = `Repeat via ${esc((e.by || []).join(', ') || 'unknown')}`;
@@ -646,7 +710,7 @@ function renderLog() {
   const ev = shown().filter(e => logFilter === 'all' || e.kind === logFilter).slice(-300).reverse();
   if (!ev.length) { $('log').innerHTML = `<li class="empty">${logFilter === 'all' ? 'Nothing yet. Connect your tracker in Connect, then wait for its first beacon.' : 'Nothing of this kind yet.'}</li>`; return; }
   $('log').innerHTML = ev.map(e => {
-    const cls = e.kind + (e.kind === 'tx' ? (e.heard === true ? ' heard' : e.heard === false ? ' missed' : '') : '');
+    const cls = e.kind + (e.kind === 'tx' ? (isHeard(e) ? ' heard' : e.heard === false ? ' missed' : '') : '');
     const where = e.fix ? `±${e.fix.acc} m` : 'no GPS';
     return `<li class="${cls}"><div class="t">${title(e)}</div><div class="meta">${fmtTime(e.t)} · ${where}</div><div class="raw">${esc(e.raw)}</div></li>`;
   }).join('');
@@ -758,7 +822,7 @@ function initMap() {
   });
   map.on('click', 'beacons', e => {
     const p = e.features[0].properties;
-    showPopup(e.lngLat, `<b>${fmtTime(+p.t)}</b><br>${p.heard === 'true' ? 'Repeated by ' + esc(p.by) : p.heard === 'false' ? 'No repeat heard' : 'Waiting for a repeat'}<br><span style="color:var(--dim)">GPS ±${p.acc} m</span>`);
+    showPopup(e.lngLat, `<b>${fmtTime(+p.t)}</b><br>${p.heard === 'true' ? 'Heard by ' + esc(p.by) : p.heard === 'false' ? 'Nothing heard' : 'Waiting'}<br><span style="color:var(--dim)">GPS ±${p.acc} m</span>`);
   });
   for (const l of ['cells-fill', 'beacons']) {
     map.on('mouseenter', l, () => map.getCanvas().style.cursor = 'pointer');
@@ -796,7 +860,8 @@ function renderMap(ev) {
   for (const e of fixes) { if (!prev || prev.lat !== e.fix.lat || prev.lon !== e.fix.lon) pts.push([e.fix.lon, e.fix.lat]); prev = e.fix; }
   map.getSource('track').setData({ type: 'FeatureCollection', features: pts.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } }] : [] });
   map.getSource('beacons').setData({ type: 'FeatureCollection', features: ev.filter(e => e.kind === 'tx' && e.fix && (e.fix.acc == null || e.fix.acc <= settings.acc)).map(e => ({
-    type: 'Feature', properties: { t: e.t, heard: String(e.heard), acc: e.fix.acc, by: [...new Set((e.echoes || []).flatMap(x => x.by))].join(', ') },
+    type: 'Feature', properties: { t: e.t, heard: isHeard(e) ? 'true' : String(e.heard), acc: e.fix.acc,
+      by: [...new Set((e.echoes || []).flatMap(x => x.by)), ...(e.igates || []).map(g => g + ' (iGate)')].join(', ') },
     geometry: { type: 'Point', coordinates: [e.fix.lon, e.fix.lat] } })) });
   renderStations(ev);
 }
@@ -913,14 +978,68 @@ function bugMailto(model) {
   return 'mailto:wardriver@loraaprs.io?subject=' + encodeURIComponent('Wardriver feedback') + '&body=' + encodeURIComponent(lines.join('\n'));
 }
 try {
-  const bl = $('bugLink'); bl.href = bugMailto('');
+  const setAll = h => { for (const id of ['bugLink', 'bReport', 'betaBar']) { const el = $(id); if (el) el.href = h; } };
+  setAll(bugMailto(''));
   if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
-    navigator.userAgentData.getHighEntropyValues(['model']).then(v => { bl.href = bugMailto(v.model || ''); }).catch(() => {});
+    navigator.userAgentData.getHighEntropyValues(['model']).then(v => { setAll(bugMailto(v.model || '')); }).catch(() => {});
 } catch (e) {}
 
+// ---------- how-to sheet ----------
+function showHowto(on) { $('howto').classList.toggle('on', on); }
+$('bHelp').onclick = () => showHowto(true);
+$('bHowtoOk').onclick = () => { showHowto(false); try { localStorage.setItem(HOWTO_KEY, '1'); } catch (e) {} };
+$('howto').onclick = ev => { if (ev.target === $('howto')) $('bHowtoOk').onclick(); };
+
+// ---------- server: health, outage message, iGate hearings ----------
+let apiUp = null;
+function setOutage(kind) {
+  const el = $('outage');
+  el.classList.toggle('on', !!kind); el.classList.toggle('off', kind === 'offline');
+  el.textContent = kind === 'down' ? 'We are experiencing technical issues, but we are investigating. Logging on your phone still works; iGate results will catch up when we are back.'
+                 : kind === 'offline' ? 'No data connection. Logging on your phone still works; iGate results will catch up when you are back online.' : '';
+}
+async function api(path) {
+  const r = await fetch(API_BASE + path, { cache: 'no-store' });
+  const body = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, body };
+}
+async function checkHealth() {
+  if (!navigator.onLine) { setOutage('offline'); return; }
+  try { const h = await api('/v1/health'); apiUp = h.ok; }
+  catch (e) { apiUp = false; }
+  setOutage(apiUp ? null : navigator.onLine ? 'down' : 'offline');
+}
+window.addEventListener('online', checkHealth);
+window.addEventListener('offline', () => setOutage('offline'));
+
+// Ask the server which iGates gated our recent beacons. Each beacon is checked until it is 30 minutes old.
+let igBusy = false;
+async function checkIgates() {
+  if (igBusy || !apiUp || view) return;
+  const call = session.tracker || myCall(); if (!call) return;
+  const now = Date.now();
+  const due = session.events.filter(e => e.kind === 'tx' && e.body && !(e.igates && e.igates.length) && now - e.t > 15000 && now - e.t < 1800000);
+  if (!due.length) return;
+  igBusy = true;
+  try {
+    const since = new Date(Math.min(...due.map(e => e.t)) - 60000).toISOString();
+    const r = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(since)}`);
+    if (r.ok) {
+      const m = matchIgates(due, r.body.packets || []);
+      if (m.size) { for (const [b, list] of m) b.igates = list; saveSession(); render(); }
+    } else if (r.status >= 500) { apiUp = false; setOutage('down'); }
+  } catch (e) { apiUp = false; setOutage(navigator.onLine ? 'down' : 'offline'); }
+  igBusy = false;
+}
+setInterval(checkHealth, 120000);
+setInterval(checkIgates, 30000);
+checkHealth().then(checkIgates);
+
+$('bReport').href = $('betaBar').href = $('bugLink').href;
 initMap();
 render();
 if (!myCall()) showPane('Conn');
+try { if (!localStorage.getItem(HOWTO_KEY)) showHowto(true); } catch (e) { showHowto(true); }
 </script>
 </body>
 </html>
