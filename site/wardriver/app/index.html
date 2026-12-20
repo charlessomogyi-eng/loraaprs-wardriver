@@ -329,14 +329,19 @@
 </main>
 
 <div class="howto" id="howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle"><div class="sheet">
-  <h3 id="howtoTitle">How the wardriver works</h3>
-  <div class="note">Drive with a LoRa APRS tracker, and this page shows where your beacons were heard. It is a beta: please report anything odd with the <b style="color:var(--amber)">!</b> button.</div>
+  <h3 id="howtoTitle">Your first drive, step by step</h3>
+  <div class="note">Your tracker sends the beacons, your phone records them, and this page shows where they were heard. Do steps 1 to 5 <b>before you start moving</b>. You can scroll this sheet, and you can bring it back any time with the <b style="color:var(--amber)">?</b> button at the top right. It is a beta: report anything odd with the <b style="color:var(--amber)">!</b> button.</div>
   <ol>
-    <li><b>Set up your tracker.</b> It needs its own GPS and must beacon on its own. Turn its Bluetooth on (BLE, KISS). Trackers running CA2RXU firmware or a fork of it work.</li>
-    <li><b>Connect.</b> On the Connect tab, enter the tracker's callsign with SSID, tap Connect, and pick it in Chrome's list. The first time, allow your location (Precise) and "Nearby devices".</li>
-    <li><b>Drive with the screen on.</b> Use the Map tab. Each beacon colors a square: <span style="color:var(--green)">green</span> means heard (a digipeater repeated it, or an iGate put it on the internet), <span style="color:var(--red)">red</span> means nothing heard, <span style="color:var(--amber)">amber</span> means still waiting.</li>
-    <li><b>Keep your drive.</b> History saves past drives on this phone and exports them as files.</li>
+    <li><b>Get the tracker ready.</b> Power it on and let it get its own GPS fix. Turn its Bluetooth on (BLE, KISS). On a T-Deck that is <b>SET</b>, then <b>Bluetooth</b>, and the status changes from OFF to Waiting. It is off again after every restart.</li>
+    <li><b>Free up the Bluetooth.</b> Close APRS Connect, APRSdroid or any other app that connects to the tracker. It talks to one app at a time.</li>
+    <li><b>Start a clean drive.</b> Open the <b>History</b> tab, tap <b>Start a new drive</b> and confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
+    <li><b>Connect.</b> Open the <b>Connect</b> tab. Type the tracker's callsign with SSID exactly as it beacons, tap <b>Connect</b> and pick the tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first. The first time, allow Location (choose Precise) and Nearby devices.</li>
+    <li><b>Check three things before you roll.</b> On the Connect tab, <b>Bluetooth</b> says "connected to" your tracker's name and its dot is green. <b>GPS</b> shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). <b>Screen</b> says "will stay on". Put the phone on a mount, ideally charging.</li>
+    <li><b>Drive with the Map tab open.</b> Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer, <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
+    <li><b>Leave the phone alone while you move.</b> If Bluetooth drops, the phone beeps and the page retries by itself for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap <b>Connect</b> again. If it will not come back, check the Bluetooth switch on the tracker.</li>
+    <li><b>Stopping or walking away.</b> On the Connect tab tap <b>Disconnect</b>, so the page does not keep chasing a link that is gone. The tracker keeps running on its own, and the page records nothing while you are away. Then open History and tap <b>Export (NDJSON)</b> to save a copy. Leave <b>Start a new drive</b> until you are done looking at the map, because it closes this drive (it stays under Saved drives). Back in the car, tap <b>Connect</b> again to carry on.</li>
   </ol>
+  <div class="note" style="margin-bottom:14px"><b style="color:var(--text)">Reading the result.</b> <b>Beacons</b> is how many your tracker sent, <b>Heard</b> and <b>Not heard</b> add up to it (minus any still waiting), and <b>Others</b> is other stations your tracker heard. Green means a digipeater repeat reached your tracker, or an iGate heard the beacon and put it on the internet (our server checks about every 30 seconds while you have a data connection). Red means neither. It does not prove nobody could hear you, and one pass with the tracker inside a car is a minimum, not your full range.</div>
   <div class="note" style="margin-bottom:14px">APRS is public: your beacons and their positions show on sites such as aprs.fi. Chrome on Android only; iPhones cannot use Web Bluetooth.</div>
   <div class="btnrow"><button class="btn" id="bHowtoOk">Got it</button><a class="btn sec" href="/wardriver/" style="text-decoration:none">Full guide</a></div>
 </div></div>
@@ -554,9 +559,9 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20';
+const APP_VERSION = 'beta 2026-12-20b';
 const API_BASE = 'https://api.loraaprs.io';
-const HOWTO_KEY = 'lora-wardrive-howto-seen-v1';
+const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
 const NUS_SVC  = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const CUR_KEY = 'lora-wardrive-session-v1', HIST_KEY = 'lora-wardrive-drives-v1', SET_KEY = 'lora-wardrive-settings-v1', CALL_KEY = 'lora-wardrive-call';
