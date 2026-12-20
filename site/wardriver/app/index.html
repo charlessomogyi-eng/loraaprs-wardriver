@@ -1085,6 +1085,10 @@ async function checkIgates() {
 // ---------- Stats tab: /v1/stats ----------
 let stHours = 24, stTimer = null;
 const TOCALLS = { APLRG1: 'CA2RXU iGate firmware', APLRT1: 'CA2RXU tracker firmware' };
+// APL... tocalls whose entry in the APRS device registry (aprsorg/aprs-deviceid) does not say LoRa.
+const NOT_CONFIRMED_LORA = /^(APLC..|APLETK|APLFM.|APLIG.|APLLO.|APLM..|APLS..|APLUL[^DT])$/;
+const notLora = t => NOT_CONFIRMED_LORA.test(String(t || '').split('-')[0]);
+const swName = t => (TOCALLS[t] || t) + (notLora(t) ? ' · not confirmed LoRa' : '');
 function gridOf(lat, lon) {
   if (!(lat >= -90 && lat < 90 && lon >= -180 && lon < 180)) return '';
   lon += 180; lat += 90;
@@ -1124,7 +1128,7 @@ async function loadStats() {
     g.stations.sort((a, b) => (isIg(b) - isIg(a)) || (b.rf_gated_for_others - a.rf_gated_for_others) || (b.packets - a.packets));
     const nIg = g.stations.filter(isIg).length;
     html += `<h2>Your area: grid ${esc(g.grid)}</h2><div class="card"><div class="note" style="margin-bottom:6px">${num(g.count)} station${g.count == 1 ? '' : 's'} last heard in this grid square (about 110 × 170 km), ${num(nIg)} of them iGates. "Gated" counts packets an iGate heard on RF and passed to the internet. Only the grid square is sent to the server, not your position.</div>`
-      + stTable(g.stations.slice(0, 15), [['call', 'c'], ['', '', r => isIg(r) ? (r.rf_gated_for_others ? `iGate · gated ${num(r.rf_gated_for_others)}` : 'iGate · gated nothing') : (TOCALLS[r.tocall] || r.tocall)], ['', 'n', r => num(r.packets) + ' pkts']])
+      + stTable(g.stations.slice(0, 15), [['call', 'c'], ['', '', r => isIg(r) ? (r.rf_gated_for_others ? `iGate · gated ${num(r.rf_gated_for_others)}` : 'iGate · gated nothing') : swName(r.tocall)], ['', 'n', r => num(r.packets) + ' pkts']])
       + (g.count > 15 ? `<div class="note" style="margin-top:6px">Top 15 shown: iGates first, then the busiest.</div>` : '') + '</div>';
   } else {
     html += `<div class="note" style="margin:0 2px 10px">Get a GPS fix to also see the stations in your own grid square.</div>`;
@@ -1135,7 +1139,7 @@ async function loadStats() {
   html += `<h2>Busiest iGates (packets heard on RF)</h2><div class="card">${stTable(d.top_igates, [['call', 'c'], ['rf_packets', 'n', r => num(r.rf_packets)]])}</div>`;
   html += `<h2>Busiest digipeaters</h2><div class="card">${stTable(d.top_digis, [['call', 'c'], ['repeats', 'n', r => num(r.repeats)]])}</div>`;
   html += `<h2>Chattiest stations</h2><div class="card">${stTable(d.top_stations, [['call', 'c'], ['', 'n', r => num(r.packets) + ' · ' + r.per_hour + '/h']])}</div>`;
-  html += `<h2>Software (destination field)</h2><div class="card">${stTable(d.software, [['tocall', 'c', r => r.tocall + (TOCALLS[r.tocall] ? ' · ' + TOCALLS[r.tocall] : '')], ['packets', 'n', r => pct(r.packets, t.packets)]])}</div>`;
+  html += `<h2>Software (destination field)</h2><div class="card">${stTable(d.software, [['tocall', 'c', r => r.tocall === swName(r.tocall) ? r.tocall : r.tocall + ' · ' + swName(r.tocall).replace(r.tocall + ' · ', '')], ['packets', 'n', r => pct(r.packets, t.packets)]])}<div class="note" style="margin-top:6px">"Not confirmed LoRa": the APRS device registry lists this software under an APL… tocall but does not say it is LoRa. It is counted, not hidden.</div></div>`;
   html += `<h2>Stations by grid field</h2><div class="card">${stTable(d.fields, [['field', 'c'], ['stations', 'n', r => num(r.stations)]])}</div>`;
   html += `<h2>New stations</h2><div class="card">${d.new_stations_ready
       ? (d.new_stations.length ? '<div class="note" style="margin-bottom:6px">First heard in this window.</div>' + stTable(d.new_stations.map(c => ({ c })), [['c', 'c']]) : '<div class="note">None in this window.</div>')
