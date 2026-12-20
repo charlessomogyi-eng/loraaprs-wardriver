@@ -53,15 +53,15 @@
     </div>
 
     <div class="banner">
-      <p><b>Under construction: the wardriver is not released yet.</b> This is a test build, and the Bluetooth link has not been verified on real hardware. Want coverage prediction now? The <a href="/rfplanner/">RF planner</a> is live. Found a bug? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report it</a>.</p>
+      <p><b>Under construction: the wardriver is not released yet.</b> This is a test build. On our bench it connected to a T-Deck Plus over Bluetooth, logged its beacons, and turned green when a nearby digipeater repeated one. It has not been on a real drive yet. Want coverage prediction now? The <a href="/rfplanner/">RF planner</a> is live. Found a bug? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report it</a>.</p>
     </div>
 
     <section id="does" class="part">
       <h2>What it does, and what it does not</h2>
       <ul class="plain">
         <li><b>It listens to your tracker over Bluetooth LE.</b> When the tracker beacons, the page logs it with your phone's GPS position and time.</li>
-        <li><b>It marks each beacon.</b> Green if the tracker hears a digipeater repeat it within about 45 seconds, red if not, blue while it is still waiting.</li>
-        <li><b>The log stays on your phone.</b> Nothing is uploaded. You can export it as a JSON file.</li>
+        <li><b>It marks each beacon.</b> Green if the tracker hears a digipeater repeat it within about 45 seconds, red if not, amber while it is still waiting. Each beacon also colors a square on the map, so you see where you were heard.</li>
+        <li><b>The log stays on your phone.</b> Nothing is uploaded. You can export a drive as an NDJSON file (one line per event) and open it again later to play it back.</li>
       </ul>
       <div class="callout"><b>It does not transmit.</b> The tracker sends its own beacons, so the tracker needs its own GPS fix (or another way to beacon). A T3 set up the phone-GPS way, with GPS disabled, will not beacon on its own and gives you nothing to log.</div>
       <div class="callout"><b>Red does not mean nobody heard you.</b> An iGate may have picked it up without repeating it. Checking that against the internet side is planned for the server, not built yet.</div>
@@ -99,10 +99,10 @@
         <li><b>Bluetooth.</b> The T-Deck uses BLE only. An older CA2RXU tracker set to Bluetooth Classic (the APRSdroid setup in the guide) will not work with this page, so switch it to BLE with KISS.</li>
         <li><b>Wi-Fi.</b> Keep the tracker's Wi-Fi off. On the T-Deck, Wi-Fi and Bluetooth cannot run at the same time (read from the firmware source).</li>
         <li><b>Bluetooth is off after every restart.</b> On the T-Deck, tap SET, then Bluetooth, and flip the switch each time you power it on. Its status goes from OFF to Waiting, then Connected. The "Enable Bluetooth" setting in the web config is saved but does not start it at boot (we saw this on our T-Deck).</li>
-        <li><b>Your own beacons reach the page.</b> The T-Deck firmware passes the beacons it transmits, and the repeats it hears, to the phone over Bluetooth. That is how the wardriver sees them. We read this in the source and have not yet seen it work with the page, so enter the tracker's exact callsign, SSID included.</li>
+        <li><b>Your own beacons reach the page.</b> The T-Deck firmware passes the beacons it transmits, and the repeats it hears, to the phone over Bluetooth. That is how the wardriver sees them, and we have seen it work. Enter the tracker's exact callsign, SSID included.</li>
         <li><b>No signal strength over Bluetooth.</b> The link carries the packet, not the RSSI or SNR the tracker measured. You see those on the tracker's screen. The log shows signal numbers only when a repeater adds an RXT report to the echo.</li>
         <li><b>Bluetooth may sleep when idle.</b> The firmware has an idle power-saving mode. We have not verified when it kicks in. If the link drops, flip the switch off and on again.</li>
-        <li><b>Name.</b> The default Bluetooth name is <code>LoRaTracker</code>, and you can change it in the web config. Chrome's picker lists any device that offers the KISS or text service, under whatever name you gave it, so every tracker can have its own name.</li>
+        <li><b>Name.</b> The default Bluetooth name is <code>LoRaTracker</code>, and you can change it in the web config. Chrome's picker lists any device that offers the KISS or text service, under whatever name you gave it, so every tracker can have its own name. Ours showed up as <code>LoRaTracker8</code>.</li>
       </ul>
 
       <h3 style="margin-top:26px">Flashing the T-Deck Plus</h3>
@@ -122,11 +122,11 @@
       <ol class="steps" style="margin-top:14px">
         <li><b>Close other Bluetooth apps</b><span>A tracker talks to one app at a time. Close APRS Connect, APRSdroid or anything else connected to it first.</span></li>
         <li><b>Turn Bluetooth on at the tracker</b><span>On a T-Deck, tap SET, then Bluetooth, and flip the switch until it says Waiting.</span></li>
-        <li><b>Open the wardriver in Chrome on your phone</b><span>Go to loraaprs.io/wardriver/app and enter your callsign.</span></li>
-        <li><b>Connect to the tracker</b><span>Tap connect and pick your tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first.</span></li>
-        <li><b>Allow location</b><span>The page needs your phone's GPS to stamp each beacon with a position.</span></li>
-        <li><b>Keep the screen on and drive</b><span>Each time the tracker beacons, the page logs it. If the screen locks, logging can stop.</span></li>
-        <li><b>Export your log when you are done</b><span>The log is saved on your phone and can be exported as JSON.</span></li>
+        <li><b>Open the wardriver in Chrome on your phone</b><span>Go to loraaprs.io/wardriver/app. It opens on the Connect tab: enter your tracker's callsign with SSID.</span></li>
+        <li><b>Connect to the tracker</b><span>Tap Connect and pick your tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first.</span></li>
+        <li><b>Allow the two permissions</b><span>The first time, Chrome asks for your location (choose Precise), and for "Nearby devices" before it can scan for the tracker. Allow both. If the list stays empty, check Nearby devices for Chrome in Android's app settings.</span></li>
+        <li><b>Keep the screen on and drive</b><span>Switch to the Map tab. Each time the tracker beacons, a dot and a square appear. If the screen locks, logging can stop.</span></li>
+        <li><b>Export your log when you are done</b><span>Open History and tap Export. Start a new drive there to save this one on the phone and begin a fresh one.</span></li>
       </ol>
       <div class="callout" style="margin-top:18px"><b>Expect a few dots, not a flood.</b> An 80-character packet takes about 3 seconds on the air at SF12 on a shared channel, and the dots follow your tracker's beacon rate. Beacon sparingly and keep the path short, as the <a href="/getting-started/#habits">good habits</a> say.</div>
       <div class="callout"><b>Your route is public if an iGate hears you.</b> Beacons that reach an iGate show on aprs.fi. Adding <code>RFONLY</code> or <code>NOGATE</code> to the path keeps them off the internet, but then no iGate will pass them on either.</div>
@@ -134,7 +134,7 @@
 
     <section id="log" class="part">
       <h2>Reading the log</h2>
-      <p class="sub">A beacon turns green if the tracker hears it repeated within about 45 seconds. If that never happens, it turns red.</p>
+      <p class="sub">A beacon turns green if the tracker hears it repeated within about 45 seconds. If that never happens, it turns red. Red does not prove nobody heard you: some digipeaters are set to repeat only certain paths, and an iGate may still have put your beacon on the internet. Internet checks come with the coverage server.</p>
       <div class="legend">
         <span><i style="background:var(--good)"></i>Heard and repeated</span>
         <span><i style="background:#d9534f"></i>Not heard</span>

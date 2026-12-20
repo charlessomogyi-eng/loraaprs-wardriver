@@ -8,21 +8,22 @@ that point turns **green**. If nothing heard it, it turns **red**. Over time you
 get a real map of where LoRa APRS works in your area, and where an iGate or
 digipeater would help most.
 
-> **Status: under construction.** The phone page parses packets correctly in
-> tests, but the Bluetooth link has not been verified on real hardware yet.
+> **Status: under construction.** The phone page has been tested on the bench
+> with a T-Deck Plus (F4MLV firmware): Bluetooth link, own beacons, other stations,
+> and a green beacon from a real digipeater repeat. It has not been on a real drive yet.
 
 ## What's here
 
 | Path | What it is |
 |---|---|
 | `site/wardriver/index.html` | The wardriver guide |
-| `site/wardriver/app/index.html` | Single-file phone page (Chrome on Android, Web Bluetooth). Connects to a tracker over BLE, logs beacons with GPS, matches digi echoes. |
-| `test/parser.test.js` | Tests for the KISS / AX.25 / RXT parsing code inside the page. Run `node test/parser.test.js`. |
+| `site/wardriver/app/index.html` | Single-file phone page (Chrome on Android, Web Bluetooth). Tabs: Map, Log, History, Connect, Settings. Connects to a tracker over BLE, logs beacons with GPS, matches digi repeats, colors coverage squares on a MapLibre map, exports and replays drives as NDJSON. |
+| `test/parser.test.js` | Tests for the pure code inside the page: KISS / AX.25 / RXT parsing, APRS positions, coverage squares, NDJSON. Run `node test/parser.test.js`. |
 | `wrangler.jsonc` | Cloudflare Worker config (static files only) |
 
 ## How it works (planned)
 
-1. **Phone page** (built, not yet verified on hardware): connects to the tracker over
+1. **Phone page** (built, bench-tested with a T-Deck Plus): connects to the tracker over
    Bluetooth, records each beacon with GPS, and shows green/red live from digi echoes.
 2. **Server** (not built yet): a read-only APRS-IS listener that records which of
    your beacons reached the internet through an RF iGate, matches missed beacons,

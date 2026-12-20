@@ -2,75 +2,278 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LoRaAPRSWarDriver (test build)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131211">
+<title>LoRa APRS Wardriver</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css">
 <style>
-  :root { --bg:#0f1418; --card:#182027; --text:#e6edf3; --dim:#8b98a5; --green:#3fb950; --red:#f85149; --amber:#d29922; --blue:#58a6ff; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
-  header { padding:12px 14px; background:var(--card); border-bottom:1px solid #26313a; }
-  header h1 { margin:0; font-size:17px; }
-  header small { color:var(--dim); }
-  main { padding:12px; max-width:720px; margin:0 auto; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
-  input { background:#0b1014; color:var(--text); border:1px solid #33414d; border-radius:6px; padding:9px; font-size:16px; width:140px; text-transform:uppercase; }
-  button { background:var(--blue); color:#05101c; border:0; border-radius:6px; padding:10px 14px; font-size:15px; font-weight:600; }
-  button.secondary { background:#2a3540; color:var(--text); }
-  button:disabled { opacity:.45; }
-  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:10px 0; }
-  .stat { background:var(--card); border-radius:8px; padding:8px; text-align:center; }
-  .stat b { display:block; font-size:22px; }
-  .stat span { font-size:11px; color:var(--dim); }
-  .status { font-size:13px; color:var(--dim); margin:4px 0; }
-  .status .ok { color:var(--green); } .status .bad { color:var(--red); } .status .warn { color:var(--amber); }
-  #log { list-style:none; padding:0; margin:0; }
-  #log li { background:var(--card); border-left:4px solid #33414d; border-radius:6px; padding:7px 9px; margin-bottom:6px; font-size:13px; }
-  #log li.tx { border-left-color:var(--blue); }
-  #log li.tx.heard { border-left-color:var(--green); }
-  #log li.tx.missed { border-left-color:var(--red); }
-  #log li.echo { border-left-color:var(--green); }
-  #log li.rx { border-left-color:#6e7681; }
-  #log .meta { color:var(--dim); font-size:11px; }
-  #log .raw { font-family: ui-monospace, Menlo, Consolas, monospace; word-break:break-all; font-size:11.5px; color:#c9d1d9; margin-top:3px; }
-  .note { font-size:12px; color:var(--dim); line-height:1.4; }
+  :root {
+    --bg:#131211; --bar:#1b1a19; --card:#2a2827; --card2:#222120; --line:#3a3735;
+    --text:#f1e8d8; --dim:#a39b8f; --faint:#6f6961;
+    --amber:#e08c1a; --green:#4fb06d; --red:#d9534f; --blue:#5aa3e0;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         display:flex; flex-direction:column; overflow:hidden; }
+  a { color:var(--amber); }
+  button { font:inherit; color:inherit; }
+
+  .uc { background:#2a1f0c; color:var(--amber); border-bottom:2px solid var(--amber); text-align:center; font-weight:800;
+        letter-spacing:.12em; font-size:13px; padding:5px 8px; }
+
+  /* top bar */
+  .top { background:var(--bar); padding:10px 12px 8px; border-bottom:1px solid var(--line); }
+  .top-row { display:flex; align-items:center; gap:10px; }
+  .brand { font-weight:700; font-size:17px; letter-spacing:.01em; }
+  .brand small { display:block; font-weight:500; font-size:12px; color:var(--dim); }
+  .chips { margin-left:auto; display:flex; gap:6px; }
+  .chip { display:flex; align-items:center; gap:5px; background:var(--card2); border:1px solid var(--line); border-radius:999px;
+          padding:4px 9px; font:600 12px var(--mono); color:var(--dim); white-space:nowrap; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
+  .dot.ok { background:var(--green); } .dot.warn { background:var(--amber); } .dot.bad { background:var(--red); }
+  .counters { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:9px; }
+  .ctr { background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:5px 4px; text-align:center; }
+  .ctr b { display:block; font:700 19px var(--mono); }
+  .ctr span { font-size:10.5px; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; }
+  .ctr.g b { color:var(--green); } .ctr.r b { color:var(--red); } .ctr.a b { color:var(--amber); }
+
+  .viewing { display:none; background:#1d2a36; color:#cfe3f5; font-size:13px; padding:7px 12px; gap:8px; align-items:center; border-bottom:1px solid #2c4256; }
+  .viewing.on { display:flex; }
+  .viewing button { margin-left:auto; background:#2c4256; border:0; border-radius:8px; padding:5px 10px; }
+
+  /* panes */
+  main { flex:1; position:relative; min-height:0; }
+  .pane { position:absolute; inset:0; overflow:auto; display:none; }
+  .pane.on { display:block; }
+  #paneMap.on { display:block; overflow:hidden; }
+  #map { position:absolute; inset:0; background:#1a1918; }
+  .pad { padding:12px; max-width:720px; margin:0 auto; }
+
+  /* map overlays */
+  .mapbtns { position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:1px; background:var(--line);
+             border-radius:12px; overflow:hidden; box-shadow:0 2px 10px #0008; z-index:2; }
+  .mapbtns button { width:44px; height:44px; border:0; background:rgba(27,26,25,.94); display:grid; place-items:center; }
+  .mapbtns button.on { color:var(--amber); }
+  .mapbtns svg { width:22px; height:22px; }
+  .gpsbox { position:absolute; left:10px; top:10px; z-index:2; background:rgba(27,26,25,.92); border:1px solid var(--line);
+            border-radius:10px; padding:6px 10px; font:600 13px var(--mono); color:var(--dim); }
+  .gpsbox b { color:var(--text); }
+  .legend { position:absolute; left:10px; bottom:12px; z-index:2; background:rgba(27,26,25,.94); border:1px solid var(--line);
+            border-radius:12px; padding:8px 11px; font-size:12px; color:var(--dim); display:grid; gap:4px; }
+  .legend.hide { display:none; }
+  .sw { display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; }
+  .layers { position:absolute; right:62px; top:10px; z-index:3; background:rgba(27,26,25,.97); border:1px solid var(--line);
+            border-radius:12px; padding:6px; display:none; min-width:150px; }
+  .layers.on { display:block; }
+  .layers button { display:block; width:100%; text-align:left; background:none; border:0; padding:9px 10px; border-radius:8px; }
+  .layers button.on { background:var(--card); color:var(--amber); }
+  .nomap { position:absolute; inset:0; display:none; place-items:center; text-align:center; padding:30px; color:var(--dim); }
+  .nomap.on { display:grid; }
+  .maplibregl-popup-content { background:var(--card); color:var(--text); border-radius:10px; padding:10px 12px; font-size:13px; box-shadow:0 4px 16px #000a; }
+  .maplibregl-popup-tip { border-top-color:var(--card) !important; border-bottom-color:var(--card) !important; }
+  .maplibregl-popup-close-button { color:var(--dim); font-size:18px; }
+  .maplibregl-ctrl-attrib { background:rgba(27,26,25,.8) !important; color:var(--dim); }
+  .maplibregl-ctrl-attrib a { color:var(--dim) !important; }
+  .stn { font:700 11px var(--mono); background:#1b1a19ee; color:var(--text); border:1.5px solid var(--green); border-radius:999px; padding:2px 7px; white-space:nowrap; }
+  .stn.digi { border-color:var(--amber); }
+  .me { width:18px; height:18px; border-radius:50%; background:var(--blue); border:3px solid #fff; box-shadow:0 0 0 6px #5aa3e033; }
+
+  /* log */
+  .filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .filters button { background:var(--card2); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:13px; color:var(--dim); }
+  .filters button.on { border-color:var(--amber); color:var(--amber); }
+  #log { list-style:none; margin:0; padding:0; }
+  #log li { background:var(--card); border-left:4px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:6px; }
+  #log li.tx { border-left-color:var(--amber); } #log li.tx.heard { border-left-color:var(--green); } #log li.tx.missed { border-left-color:var(--red); }
+  #log li.echo { border-left-color:var(--green); } #log li.rx { border-left-color:var(--faint); } #log li.bad { border-left-color:#8a5cc7; }
+  #log .t { font-weight:600; font-size:14px; }
+  #log .meta { color:var(--dim); font-size:12px; font-family:var(--mono); }
+  #log .raw { font:12px var(--mono); color:#d8cfc0; word-break:break-all; margin-top:3px; }
+  .empty { color:var(--dim); text-align:center; padding:40px 10px; }
+
+  /* cards and forms */
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:18px 2px 8px; }
+  h2:first-child { margin-top:4px; }
+  .card { background:var(--card); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .field { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .field label { min-width:96px; color:var(--dim); font-size:14px; }
+  input[type=text], input[type=number], select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px;
+         padding:10px; font:16px var(--mono); width:100%; }
+  #call { text-transform:uppercase; }
+  .btn { background:var(--amber); color:#1b1206; border:0; border-radius:10px; padding:12px 16px; font-weight:700; }
+  .btn.sec { background:var(--card2); color:var(--text); border:1px solid var(--line); font-weight:600; }
+  .btn.danger { background:#3a1d1c; color:#f1b3b1; border:1px solid #5a2b29; }
+  .btn:disabled { opacity:.45; }
+  .btnrow { display:flex; gap:8px; flex-wrap:wrap; }
+  .status { font-size:14px; margin:6px 0; display:flex; gap:8px; align-items:center; }
+  .note { font-size:13px; color:var(--dim); line-height:1.5; }
+  .note b { color:var(--text); }
+  .sess { display:flex; align-items:center; gap:10px; }
+  .sess .grow { flex:1; min-width:0; }
+  .sess .n { font:12px var(--mono); color:var(--dim); }
+  .sess button { background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:13px; }
+  .play { display:none; align-items:center; gap:8px; position:absolute; right:10px; bottom:12px; z-index:2;
+          background:rgba(27,26,25,.96); border:1px solid var(--line); border-radius:999px; padding:5px 6px 5px 12px; font:600 12px var(--mono); color:var(--dim); }
+  .play.on { display:flex; }
+  .play button { background:var(--amber); color:#1b1206; border:0; border-radius:999px; padding:6px 12px; font-weight:700; }
+
+  /* bottom tabs */
+  nav { display:grid; grid-template-columns:repeat(5,1fr); background:var(--bar); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { background:none; border:0; padding:8px 0 7px; color:var(--faint); font-size:11.5px; display:flex; flex-direction:column; align-items:center; gap:3px; }
+  nav button svg { width:23px; height:23px; }
+  nav button.on { color:var(--amber); }
+  nav button .badge { position:relative; }
+  nav button .badge::after { content:''; position:absolute; top:-1px; right:-4px; width:8px; height:8px; border-radius:50%; background:var(--red); display:none; }
+  nav button .badge.alert::after { display:block; }
 </style>
 </head>
 <body>
-<div style="background:#2a1f0c;border-bottom:3px solid var(--amber);color:var(--amber);text-align:center;padding:10px 12px;font-weight:900;font-size:20px;letter-spacing:.08em">UNDER CONSTRUCTION</div>
-<header>
-  <div style="margin-bottom:6px;font-size:13px"><a href="/" style="color:var(--blue)">&larr; loraaprs.io</a> &nbsp;·&nbsp; <a href="/wardriver/" style="color:var(--blue)">Wardriver guide</a> &nbsp;·&nbsp; <a href="/getting-started/" style="color:var(--blue)">Getting started</a></div>
-  <h1>LoRaAPRSWarDriver <small>test build</small></h1>
-  <small>BLE KISS link to a CA2RXU / F4MLV tracker. Logs beacons, digipeated echoes and RXT signal reports with phone GPS.</small>
-</header>
+<div class="uc">UNDER CONSTRUCTION · TEST BUILD</div>
+
+<div class="top">
+  <div class="top-row">
+    <div class="brand">Wardriver<small id="subtitle">LoRa APRS coverage · 433.775 MHz</small></div>
+    <div class="chips">
+      <div class="chip" id="chipBt"><span class="dot" id="dotBt"></span><span id="txtBt">BT</span></div>
+      <div class="chip" id="chipGps"><span class="dot" id="dotGps"></span><span id="txtGps">GPS</span></div>
+    </div>
+  </div>
+  <div class="counters">
+    <div class="ctr a"><b id="cTx">0</b><span>Beacons</span></div>
+    <div class="ctr g"><b id="cHeard">0</b><span>Heard</span></div>
+    <div class="ctr r"><b id="cMissed">0</b><span>Not heard</span></div>
+    <div class="ctr"><b id="cRx">0</b><span>Others</span></div>
+  </div>
+</div>
+<div class="viewing" id="viewing"><span id="viewingTxt">Viewing a saved drive</span><button id="backLive">Back to live</button></div>
+
 <main>
-  <div class="row">
-    <label for="call">Tracker</label>
-    <input id="call" value="" placeholder="N0CALL-9" autocomplete="off" spellcheck="false">
-    <button id="connect">Connect</button>
-    <button id="disconnect" class="secondary" disabled>Disconnect</button>
-  </div>
-  <div class="row">
-    <button id="export" class="secondary">Export JSON</button>
-    <button id="clear" class="secondary">Clear session</button>
-  </div>
-  <div class="status" id="bleStatus">Bluetooth: <span class="warn">not connected</span></div>
-  <div class="status" id="gpsStatus">GPS: <span class="warn">waiting</span></div>
-  <div class="status" id="wakeStatus">Screen lock: <span class="warn">not held</span></div>
+  <!-- MAP -->
+  <section class="pane on" id="paneMap">
+    <div id="map"></div>
+    <div class="nomap" id="nomap"><div><b>Map not loaded.</b><br>The map needs a data connection to load. Logging still works: beacons, echoes and GPS are saved and appear in Log.</div></div>
+    <div class="gpsbox" id="gpsbox">GPS <b>—</b></div>
+    <div class="mapbtns">
+      <button id="bFollow" class="on" title="Follow my position" aria-label="Follow my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+      <button id="bLayers" title="Map style" aria-label="Map style"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
+      <button id="bLegend" class="on" title="Legend" aria-label="Legend"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
+    </div>
+    <div class="layers" id="layers">
+      <button data-style="dark">Dark</button>
+      <button data-style="streets">Streets</button>
+      <button data-style="satellite">Satellite</button>
+    </div>
+    <div class="legend" id="legend">
+      <div><span class="sw" style="background:var(--green)"></span>Heard here</div>
+      <div><span class="sw" style="background:var(--red)"></span>Tested, not heard</div>
+      <div><span class="sw" style="background:var(--amber)"></span>Waiting for an answer</div>
+      <div><span class="sw" style="background:transparent;border-color:var(--faint)"></span>No color: not tested yet</div>
+    </div>
+    <div class="play" id="play"><span id="playTxt">0 / 0</span><button id="bPlay">Play</button></div>
+  </section>
 
-  <div class="stats">
-    <div class="stat"><b id="sTx">0</b><span>beacons</span></div>
-    <div class="stat"><b id="sHeard">0</b><span>RF echoed</span></div>
-    <div class="stat"><b id="sRxt">0</b><span>with RXT</span></div>
-    <div class="stat"><b id="sRx">0</b><span>others heard</span></div>
-  </div>
+  <!-- LOG -->
+  <section class="pane" id="paneLog"><div class="pad">
+    <div class="filters" id="filters">
+      <button data-f="all" class="on">All</button>
+      <button data-f="tx">My beacons</button>
+      <button data-f="echo">Repeats</button>
+      <button data-f="rx">Others</button>
+      <button data-f="bad">Unparsed</button>
+    </div>
+    <ul id="log"></ul>
+    <p class="note">Green: a digipeater was heard repeating the beacon within the answer window. Red: no repeat came back to the tracker. That does not prove nobody heard you: an iGate may still have put it on the internet. Internet checks come with the coverage server.</p>
+  </div></section>
 
-  <ul id="log"></ul>
+  <!-- HISTORY -->
+  <section class="pane" id="paneHist"><div class="pad">
+    <h2>This drive</h2>
+    <div class="card">
+      <div class="note" id="curInfo">—</div>
+      <div class="btnrow" style="margin-top:10px">
+        <button class="btn sec" id="bExport">Export (NDJSON)</button>
+        <button class="btn sec" id="bNew">Start a new drive</button>
+      </div>
+    </div>
+    <h2>Saved drives</h2>
+    <div id="hist"></div>
+    <h2>Open a file</h2>
+    <div class="card">
+      <p class="note" style="margin-top:0">Open an exported drive (.ndjson, or an older .json export) to see it on the map and play it back.</p>
+      <input type="file" id="fileIn" accept=".ndjson,.json,.txt,application/json" style="display:none">
+      <button class="btn sec" id="bOpen">Open file…</button>
+    </div>
+  </div></section>
 
-  <p class="note">A beacon turns green when a digipeater is heard repeating it within 45 s, red if not. APRS-IS (iGate) checks are done server-side later; red here only means no RF echo reached the tracker. Keep the tracker's APRS-IS off so beacons only reach the internet over RF.</p>
+  <!-- CONNECT -->
+  <section class="pane" id="paneConn"><div class="pad">
+    <h2>Tracker</h2>
+    <div class="card">
+      <div class="field"><label for="call">Callsign</label><input type="text" id="call" placeholder="N0CALL-9" autocomplete="off" spellcheck="false"></div>
+      <p class="note" style="margin-top:-2px">Enter the tracker's callsign with SSID, exactly as it beacons. The app uses it to tell your own beacons from everyone else's.</p>
+      <div class="btnrow">
+        <button class="btn" id="bConnect">Connect</button>
+        <button class="btn sec" id="bDisconnect" disabled>Disconnect</button>
+      </div>
+      <div class="status"><span class="dot" id="dotBt2"></span><span id="bleStatus">Bluetooth: not connected</span></div>
+      <div class="status"><span class="dot" id="dotGps2"></span><span id="gpsStatus">GPS: waiting</span></div>
+      <div class="status"><span class="dot" id="dotWake"></span><span id="wakeStatus">Screen: not held on</span></div>
+    </div>
+    <h2>Before you drive</h2>
+    <div class="card note">
+      <b>Chrome on Android only.</b> iPhones cannot use Web Bluetooth.<br>
+      <b>Turn Bluetooth on at the tracker.</b> On some trackers (the F4MLV T-Deck build, for one) it is off after every restart.<br>
+      <b>Close other apps using the tracker's Bluetooth</b> (APRS Connect, APRSdroid). Only one can connect at a time.<br>
+      <b>First time:</b> Chrome asks for your location (choose Precise) and for "Nearby devices". Allow both.<br>
+      <b>Keep this screen on.</b> Phones pause web pages when the screen turns off.
+    </div>
+  </div></section>
 
-  <p class="note" id="bugRow">Something wrong? <a id="bugLink" href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback" style="color:var(--blue)">Report a bug</a>, or email <span style="user-select:all">wardriver@loraaprs.io</span>. Include what you were doing and what happened.</p>
+  <!-- SETTINGS -->
+  <section class="pane" id="paneSet"><div class="pad">
+    <h2>Matching</h2>
+    <div class="card">
+      <div class="field"><label for="win">Answer window</label><select id="win">
+        <option value="30">30 s</option><option value="45" selected>45 s</option><option value="60">60 s</option><option value="90">90 s</option></select></div>
+      <p class="note" style="margin:0">How long to wait for a digipeater's repeat before a beacon counts as not heard. At SF12 a repeat usually arrives in a few seconds.</p>
+    </div>
+    <div class="card">
+      <div class="field"><label for="acc">Max GPS error</label><select id="acc">
+        <option value="50">50 m</option><option value="100" selected>100 m</option><option value="250">250 m</option></select></div>
+      <p class="note" style="margin:0">Beacons with a worse GPS fix are logged but left off the map.</p>
+    </div>
+    <div class="card">
+      <div class="field"><label for="beepSet">Alarm</label><select id="beepSet">
+        <option value="on" selected>Beep when Bluetooth drops</option><option value="off">Silent</option></select></div>
+    </div>
+    <h2>Privacy</h2>
+    <div class="card note">
+      APRS is public. Every beacon your tracker sends carries its position, and any iGate that hears it puts it on the internet, where sites such as aprs.fi show it. This page does not upload anything: your drive stays on this phone until you export it.
+    </div>
+    <h2>About</h2>
+    <div class="card note">
+      <span id="ver"></span><br>
+      Free and open source (MIT): <a href="https://github.com/charlessomogyi-eng/loraaprs-wardriver">source on GitHub</a>.<br>
+      <a href="/wardriver/">Wardriver guide</a> · <a href="/getting-started/">Getting started</a> · <a href="/">loraaprs.io</a><br>
+      Something wrong? <a id="bugLink" href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback">Report a bug</a>, or email <span style="user-select:all">wardriver@loraaprs.io</span>.
+    </div>
+    <div class="card">
+      <button class="btn danger" id="bWipe">Delete all drives on this phone</button>
+    </div>
+  </div></section>
 </main>
 
+<nav id="nav">
+  <button data-p="Map" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>Map</button>
+  <button data-p="Log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Log</button>
+  <button data-p="Hist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>History</button>
+  <button data-p="Conn"><span class="badge" id="connBadge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></span>Connect</button>
+  <button data-p="Set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Settings</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
 <script id="core">
 // ---------- KISS / AX.25 / RXT core (pure functions, no DOM) ----------
 const FEND = 0xC0, FESC = 0xDB, TFEND = 0xDC, TFESC = 0xDD;
@@ -162,74 +365,185 @@ function classify(pkt, myCall) {
 // Strip RXT trailer so an echo can be matched to the beacon we sent.
 function stripRxt(info) { return info.replace(/\{([!-z]{4}|[!-z]{8}|[!-z]{12})\}$/, ''); }
 
-if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt };
+
+// ---------- APRS position decoding (uncompressed and compressed; Mic-E not yet) ----------
+function b91(s) { let v = 0; for (const ch of s) v = v * 91 + (ch.charCodeAt(0) - 33); return v; }
+
+function parsePosition(info) {
+  if (!info) return null;
+  let i = 0;
+  const t = info[0];
+  if (t === '!' || t === '=') i = 1;
+  else if (t === '/' || t === '@') i = 8;          // 7-char timestamp follows the type
+  else return null;
+  const s = info.slice(i);
+  // uncompressed: ddmm.mmN T dddmm.mmW C
+  let m = /^(\d{2})([\d ]{2}\.[\d ]{2})([NS])(.)(\d{3})([\d ]{2}\.[\d ]{2})([EW])(.)/.exec(s);
+  if (m) {
+    const num = x => parseFloat(x.replace(/ /g, '0'));
+    let lat = +m[1] + num(m[2]) / 60, lon = +m[5] + num(m[6]) / 60;
+    if (m[3] === 'S') lat = -lat;
+    if (m[7] === 'W') lon = -lon;
+    return { lat: +lat.toFixed(6), lon: +lon.toFixed(6), table: m[4], symbol: m[8], compressed: false };
+  }
+  // compressed: T YYYY XXXX C cs t   (base-91, chars '!'..'{')
+  if (s.length >= 10 && /^[\/\\A-Za-j][!-{]{8}./.test(s)) {
+    const lat = 90 - b91(s.slice(1, 5)) / 380926;
+    const lon = -180 + b91(s.slice(5, 9)) / 190463;
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return { lat: +lat.toFixed(6), lon: +lon.toFixed(6), table: s[0], symbol: s[9], compressed: true };
+  }
+  return null;
+}
+
+// ---------- Coverage grid: Web-Mercator tiles at a fixed zoom, the same everywhere on Earth ----------
+const CELL_ZOOM = 16;   // about 600 m at the equator, about 460 m in New Jersey
+function cellOf(lat, lon, z = CELL_ZOOM) {
+  const n = 2 ** z, r = lat * Math.PI / 180;
+  const x = Math.floor((lon + 180) / 360 * n);
+  const y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+  return `${z}/${x}/${y}`;
+}
+function cellBounds(key) {
+  const [z, x, y] = key.split('/').map(Number), n = 2 ** z;
+  const lon = v => v / n * 360 - 180;
+  const lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI;
+  return { west: lon(x), east: lon(x + 1), north: lat(y), south: lat(y + 1) };
+}
+
+// Summarise own beacons per cell. heard = at least one beacon in the cell was heard.
+// Beacons with no fix, or a fix worse than maxAcc metres, are left out of the map.
+function summarizeCells(events, maxAcc = 100) {
+  const cells = new Map();
+  for (const e of events) {
+    if (e.kind !== 'tx' || !e.fix || (e.fix.acc != null && e.fix.acc > maxAcc)) continue;
+    const k = cellOf(e.fix.lat, e.fix.lon);
+    const c = cells.get(k) || { key: k, beacons: 0, heard: 0, missed: 0, pending: 0, by: {} };
+    c.beacons++;
+    if (e.heard === true) { c.heard++; for (const x of e.echoes || []) for (const b of x.by || []) c.by[b] = (c.by[b] || 0) + 1; }
+    else if (e.heard === false) c.missed++;
+    else c.pending++;
+    cells.set(k, c);
+  }
+  for (const c of cells.values()) c.state = c.heard ? 'heard' : c.pending ? 'pending' : 'missed';
+  return [...cells.values()];
+}
+
+// ---------- NDJSON: first line describes the session, then one event per line ----------
+function toNdjson(session) {
+  const head = { type: 'session', format: 'loraaprs-wardriver/1', id: session.id, started: session.started, tracker: session.tracker, app: session.app || null };
+  return [JSON.stringify(head), ...session.events.map(e => JSON.stringify(Object.assign({ type: 'event' }, e)))].join('\n') + '\n';
+}
+function fromNdjson(text) {
+  const t = text.trim();
+  try { const o = JSON.parse(t); if (o && Array.isArray(o.events)) return o; } catch (e) { /* not one JSON document: NDJSON */ }
+  const s = { id: null, started: null, tracker: null, events: [] };
+  for (const line of t.split('\n')) {
+    if (!line.trim()) continue;
+    const o = JSON.parse(line);
+    if (o.type === 'session') { s.id = o.id; s.started = o.started; s.tracker = o.tracker; }
+    else { delete o.type; s.events.push(o); }
+  }
+  return s;
+}
+
+function hex(bytes) { return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' '); }
+
+if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
+const APP_VERSION = 'test build 2026-12-20';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
 const NUS_SVC  = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
-const ECHO_WINDOW_MS = 45000;
-const STORE_KEY = 'lora-wardrive-session-v1';
+const CUR_KEY = 'lora-wardrive-session-v1', HIST_KEY = 'lora-wardrive-drives-v1', SET_KEY = 'lora-wardrive-settings-v1', CALL_KEY = 'lora-wardrive-call';
+const HIST_MAX = 30;
+const STYLES = {
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+  streets: 'https://tiles.openfreemap.org/styles/liberty',
+  satellite: { version: 8,
+    sources: { sat: { type: 'raster', tileSize: 256, maxzoom: 19,
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' } },
+    layers: [{ id: 'sat', type: 'raster', source: 'sat' }] },
+};
 
 const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+};
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function newSession() { return { id: newId(), started: new Date().toISOString(), tracker: myCall() || null, app: APP_VERSION, events: [] }; }
 
-// ---------- bug report link (mailto, filled in with version and device) ----------
-const APP_VERSION = 'test build 2026-12-19';
-function bugMailto(model) {
-  const nav = navigator, uad = nav.userAgentData;
-  const lines = [
-    'What I was doing:',
-    '',
-    'What happened:',
-    '',
-    '---- details (please leave) ----',
-    'App: LoRaAPRSWarDriver ' + APP_VERSION,
-    'Browser: ' + (uad && uad.brands ? uad.brands.map(b => b.brand + ' ' + b.version).join(', ') : nav.userAgent),
-    'Device: ' + [uad && uad.platform, model].filter(Boolean).join(' ') + (uad ? '' : nav.platform || ''),
-    'User agent: ' + nav.userAgent,
-  ];
-  return 'mailto:wardriver@loraaprs.io?subject=' + encodeURIComponent('Wardriver feedback') +
-         '&body=' + encodeURIComponent(lines.join('\n'));
-}
-try {
-  const bl = document.getElementById('bugLink');
-  bl.href = bugMailto('');
-  if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
-    navigator.userAgentData.getHighEntropyValues(['model']).then(v => { bl.href = bugMailto(v.model || ''); }).catch(() => {});
-  }
-} catch (e) { /* the static mailto link still works */ }
+let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true }, store.get(SET_KEY, {}));
+let session = store.get(CUR_KEY, null);
+let drives = store.get(HIST_KEY, []);
+let view = null;            // { session, label, cutoff } when looking at a saved drive
 let device = null, notifyChar = null, mode = null, wakeLock = null, userDisconnect = false;
-let lastFix = null;
-let session = load() || { started: new Date().toISOString(), tracker: null, events: [] };
+let lastFix = null, follow = true, logFilter = 'all';
 
-function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)); } catch { return null; } }
-function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(session)); } catch {} }
-try { const c = localStorage.getItem('lora-wardrive-call'); if (c) $('call').value = c; } catch {}
+try { const c = localStorage.getItem(CALL_KEY); if (c) $('call').value = c; } catch (e) {}
+function myCall() { const el = document.getElementById('call'); return el ? el.value.trim().toUpperCase() : ''; }
+if (!session || !Array.isArray(session.events)) session = newSession();
+if (!session.id) session.id = newId();
+function saveSession() { if (!store.set(CUR_KEY, session)) toast('Phone storage is full. Export this drive, then delete old drives in History.'); }
+function saveSettings() { store.set(SET_KEY, settings); }
 
-function setStatus(id, label, cls, text) { $(id).innerHTML = `${label}: <span class="${cls}">${text}</span>`; }
-const myCall = () => $('call').value.trim().toUpperCase();
+// ---------- small UI helpers ----------
+function fmtTime(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+function fmtDate(t) { return new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function setDot(ids, cls) { for (const id of ids) { const d = $(id); if (d) d.className = 'dot' + (cls ? ' ' + cls : ''); } }
+function toast(msg) { alert(msg); }
 
-// ----- GPS -----
+function setBt(cls, text, chip) {
+  setDot(['dotBt', 'dotBt2'], cls);
+  $('bleStatus').textContent = 'Bluetooth: ' + text;
+  $('txtBt').textContent = chip;
+  $('connBadge').classList.toggle('alert', cls === 'bad');
+}
+function setWake(cls, text) { setDot(['dotWake'], cls); $('wakeStatus').textContent = 'Screen: ' + text; }
+
+// ---------- tabs ----------
+for (const b of $('nav').querySelectorAll('button')) b.onclick = () => showPane(b.dataset.p);
+function showPane(p) {
+  for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.p === p);
+  for (const s of document.querySelectorAll('.pane')) s.classList.toggle('on', s.id === 'pane' + p);
+  if (p === 'Map' && map) setTimeout(() => map.resize(), 0);
+  if (p === 'Log') renderLog();
+  if (p === 'Hist') renderHistory();
+}
+
+// ---------- GPS ----------
 if ('geolocation' in navigator) {
   navigator.geolocation.watchPosition(p => {
-    lastFix = { lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6), acc: Math.round(p.coords.accuracy), spd: p.coords.speed, t: p.timestamp };
-    setStatus('gpsStatus', 'GPS', 'ok', `${lastFix.lat}, ${lastFix.lon} (±${lastFix.acc} m)`);
-  }, e => setStatus('gpsStatus', 'GPS', 'bad', e.message), { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
-} else setStatus('gpsStatus', 'GPS', 'bad', 'not available');
+    const c = p.coords;
+    lastFix = { lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6), acc: Math.round(c.accuracy), spd: c.speed, hdg: c.heading, t: p.timestamp };
+    const cls = lastFix.acc <= 25 ? 'ok' : lastFix.acc <= settings.acc ? 'warn' : 'bad';
+    setDot(['dotGps', 'dotGps2'], cls);
+    $('txtGps').textContent = '±' + lastFix.acc + 'm';
+    $('gpsStatus').textContent = `GPS: fix ±${lastFix.acc} m`;
+    const kmh = c.speed != null ? Math.round(c.speed * 3.6) + ' km/h' : '';
+    $('gpsbox').innerHTML = `GPS <b>±${lastFix.acc} m</b>${kmh ? ' · ' + kmh : ''}`;
+    updateMe();
+  }, e => { setDot(['dotGps', 'dotGps2'], 'bad'); $('txtGps').textContent = 'GPS'; $('gpsStatus').textContent = 'GPS: ' + e.message; },
+  { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+} else { setDot(['dotGps', 'dotGps2'], 'bad'); $('gpsStatus').textContent = 'GPS: not available'; }
 
-// ----- Screen wake lock -----
+// ---------- screen wake lock ----------
 async function holdWake() {
   try {
     wakeLock = await navigator.wakeLock.request('screen');
-    setStatus('wakeStatus', 'Screen lock', 'ok', 'screen will stay on');
-    wakeLock.addEventListener('release', () => setStatus('wakeStatus', 'Screen lock', 'warn', 'released'));
-  } catch (e) { setStatus('wakeStatus', 'Screen lock', 'bad', 'not available — keep the screen on manually'); }
+    setWake('ok', 'will stay on');
+    wakeLock.addEventListener('release', () => setWake('warn', 'released'));
+  } catch (e) { setWake('bad', 'cannot hold on, keep it on yourself'); }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && device) holdWake(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && device && device.gatt.connected) holdWake(); });
 
-// ----- Alert beep on disconnect -----
 function beep(times = 3) {
+  if (settings.beep === 'off') return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     for (let i = 0; i < times; i++) {
@@ -238,14 +552,16 @@ function beep(times = 3) {
       const t = ctx.currentTime + i * 0.3; g.gain.setValueAtTime(0.3, t); g.gain.setValueAtTime(0, t + 0.18);
       o.start(t); o.stop(t + 0.2);
     }
-  } catch {}
+  } catch (e) {}
   if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
 }
 
-// ----- Packet handling -----
+// ---------- packets ----------
 let textBuf = '';
-const kissFeed = makeKissParser(frame => handleTnc2(ax25ToTnc2(frame)));
-
+const kissFeed = makeKissParser(f => {
+  const line = ax25ToTnc2(f);
+  if (line) handleTnc2(line); else record({ t: Date.now(), kind: 'bad', raw: '(not a valid AX.25 frame) ' + hex(f), fix: fixNow() });
+});
 function onNotify(ev) {
   const bytes = new Uint8Array(ev.target.value.buffer);
   if (mode === 'kiss') kissFeed(bytes);
@@ -254,116 +570,357 @@ function onNotify(ev) {
     let i; while ((i = textBuf.indexOf('\n')) >= 0) { const line = textBuf.slice(0, i).trim(); textBuf = textBuf.slice(i + 1); if (line) handleTnc2(line); }
   }
 }
+function fixNow() { return lastFix ? Object.assign({}, lastFix, { age: Date.now() - lastFix.t }) : null; }
 
 function handleTnc2(line) {
-  if (!line) return;
   const pkt = parseTnc2(line);
   const kind = classify(pkt, myCall());
-  const ev = { t: Date.now(), kind, raw: line, fix: lastFix ? { ...lastFix } : null };
+  const ev = { t: Date.now(), kind, raw: line, fix: fixNow() };
+  if (pkt) { const pos = parsePosition(pkt.info); if (pos) ev.pos = pos; }
   if (pkt && kind === 'echo') {
     ev.by = repeaters(pkt.path);
     const rxt = extractRxt(pkt.info);
     if (rxt) ev.rxt = rxt;
     const body = stripRxt(pkt.info);
-    // match to the most recent unmatched-or-matched beacon with the same info inside the window
-    const tx = [...session.events].reverse().find(e => e.kind === 'tx' && ev.t - e.t <= ECHO_WINDOW_MS && e.body === body);
+    const tx = [...session.events].reverse().find(e => e.kind === 'tx' && ev.t - e.t <= settings.win * 1000 && e.body === body);
     if (tx) { tx.heard = true; tx.echoes = (tx.echoes || []).concat([{ by: ev.by, rxt: ev.rxt || null, dt: ev.t - tx.t }]); ev.matched = tx.t; }
   }
+  if (pkt && kind === 'rx') ev.by = repeaters(pkt.path);
   if (pkt && kind === 'tx') ev.body = pkt.info;
-  session.events.push(ev);
-  session.tracker = myCall();
-  save(); render();
+  record(ev);
 }
-
-// expire beacons with no echo
+function record(ev) {
+  session.events.push(ev);
+  if (myCall()) session.tracker = myCall();
+  saveSession();
+  if (!view) render();
+}
 setInterval(() => {
   let changed = false;
-  for (const e of session.events) if (e.kind === 'tx' && e.heard === undefined && Date.now() - e.t > ECHO_WINDOW_MS) { e.heard = false; changed = true; }
-  if (changed) { save(); render(); }
+  for (const e of session.events) if (e.kind === 'tx' && e.heard === undefined && Date.now() - e.t > settings.win * 1000) { e.heard = false; changed = true; }
+  if (changed) { saveSession(); if (!view) render(); }
 }, 3000);
 
-// ----- Rendering -----
-function fmtTime(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
-function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-
+// ---------- what is on screen: the live drive, or a saved one ----------
+function shown() {
+  if (!view) return session.events;
+  return view.cutoff == null ? view.session.events : view.session.events.filter(e => e.t <= view.cutoff);
+}
+function counts(ev) {
+  let tx = 0, heard = 0, missed = 0, rx = 0;
+  for (const e of ev) {
+    if (e.kind === 'tx') { tx++; if (e.heard === true) heard++; else if (e.heard === false) missed++; }
+    else if (e.kind === 'rx') rx++;
+  }
+  return { tx, heard, missed, rx };
+}
 function render() {
-  const ev = session.events;
-  $('sTx').textContent = ev.filter(e => e.kind === 'tx').length;
-  $('sHeard').textContent = ev.filter(e => e.kind === 'tx' && e.heard).length;
-  $('sRxt').textContent = ev.filter(e => e.kind === 'echo' && e.rxt).length;
-  $('sRx').textContent = ev.filter(e => e.kind === 'rx').length;
-  const items = ev.slice(-150).reverse().map(e => {
-    const where = e.fix ? `${e.fix.lat}, ${e.fix.lon}` : 'no GPS';
-    let title = '', cls = e.kind;
-    if (e.kind === 'tx') {
-      cls += e.heard === true ? ' heard' : e.heard === false ? ' missed' : '';
-      title = e.heard === true ? `Beacon — echoed by ${esc((e.echoes || []).flatMap(x => x.by).join(', ') || 'digi')}`
-            : e.heard === false ? 'Beacon — no RF echo' : 'Beacon — waiting for echo…';
-    } else if (e.kind === 'echo') {
-      title = `Echo via ${esc((e.by || []).join(', ') || 'unknown')}`;
-      if (e.rxt) title += ` — ${e.rxt.hops.map(h => `${h.rssi_dbm} dBm / ${h.snr_db} dB`).join(' → ')}`;
-      if (e.matched) title += ` (+${Math.round((e.t - e.matched) / 1000)} s)`;
-    } else if (e.kind === 'rx') {
-      title = `Heard ${esc(e.raw.split('>')[0])}`;
-    } else title = 'Unparsed frame';
-    return `<li class="${cls}"><div>${title}</div><div class="meta">${fmtTime(e.t)} · ${where}</div><div class="raw">${esc(e.raw)}</div></li>`;
-  });
-  $('log').innerHTML = items.join('');
+  const ev = shown(), c = counts(ev);
+  $('cTx').textContent = c.tx; $('cHeard').textContent = c.heard; $('cMissed').textContent = c.missed; $('cRx').textContent = c.rx;
+  if ($('paneLog').classList.contains('on')) renderLog();
+  if ($('paneHist').classList.contains('on')) renderHistory();
+  renderMap(ev);
 }
 
-// ----- BLE -----
-async function connect() {
-  if (!navigator.bluetooth) { alert('Web Bluetooth not available. Use Chrome on Android, over https.'); return; }
-  try { localStorage.setItem('lora-wardrive-call', myCall()); } catch {}
+// ---------- log ----------
+for (const b of $('filters').querySelectorAll('button')) b.onclick = () => {
+  logFilter = b.dataset.f;
+  for (const x of $('filters').querySelectorAll('button')) x.classList.toggle('on', x === b);
+  renderLog();
+};
+function title(e) {
+  if (e.kind === 'tx') {
+    const by = [...new Set((e.echoes || []).flatMap(x => x.by))].join(', ');
+    return e.heard === true ? `My beacon · repeated by ${esc(by || 'a digipeater')}` : e.heard === false ? 'My beacon · no repeat heard' : 'My beacon · waiting for a repeat…';
+  }
+  if (e.kind === 'echo') {
+    let s = `Repeat via ${esc((e.by || []).join(', ') || 'unknown')}`;
+    if (e.matched) s += ` · +${Math.round((e.t - e.matched) / 1000)} s`;
+    if (e.rxt) s += ` · ${e.rxt.hops.map(h => `${h.rssi_dbm} dBm / ${h.snr_db} dB`).join(' → ')}`;
+    return s;
+  }
+  if (e.kind === 'rx') return `Heard ${esc(e.raw.split('>')[0])}${e.by && e.by.length ? ' via ' + esc(e.by.join(', ')) : ''}`;
+  return 'Unparsed frame';
+}
+function renderLog() {
+  const ev = shown().filter(e => logFilter === 'all' || e.kind === logFilter).slice(-300).reverse();
+  if (!ev.length) { $('log').innerHTML = `<li class="empty">${logFilter === 'all' ? 'Nothing yet. Connect your tracker in Connect, then wait for its first beacon.' : 'Nothing of this kind yet.'}</li>`; return; }
+  $('log').innerHTML = ev.map(e => {
+    const cls = e.kind + (e.kind === 'tx' ? (e.heard === true ? ' heard' : e.heard === false ? ' missed' : '') : '');
+    const where = e.fix ? `±${e.fix.acc} m` : 'no GPS';
+    return `<li class="${cls}"><div class="t">${title(e)}</div><div class="meta">${fmtTime(e.t)} · ${where}</div><div class="raw">${esc(e.raw)}</div></li>`;
+  }).join('');
+}
+
+// ---------- drives ----------
+function sessionSummary(s) {
+  const c = counts(s.events), t0 = s.events.length ? s.events[0].t : Date.parse(s.started);
+  return { c, t0, label: `${fmtDate(t0)} · ${s.tracker || 'no callsign'}` };
+}
+function renderHistory() {
+  const cs = sessionSummary(session);
+  $('curInfo').innerHTML = `<b>${esc(cs.label)}</b><br>${cs.c.tx} beacons · ${cs.c.heard} heard · ${cs.c.missed} not heard · ${cs.c.rx} others · ${session.events.length} log lines`;
+  if (!drives.length) { $('hist').innerHTML = '<div class="card note">No saved drives yet. When you start a new drive, the current one is saved here.</div>'; return; }
+  $('hist').innerHTML = drives.slice().reverse().map(s => {
+    const x = sessionSummary(s);
+    return `<div class="card sess"><div class="grow"><div>${esc(x.label)}</div><div class="n">${x.c.tx} beacons · ${x.c.heard} heard · ${x.c.missed} not</div></div>
+      <button data-a="view" data-id="${esc(s.id)}">View</button><button data-a="exp" data-id="${esc(s.id)}">Export</button><button data-a="del" data-id="${esc(s.id)}">Delete</button></div>`;
+  }).join('');
+}
+$('hist').onclick = ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const s = drives.find(x => x.id === b.dataset.id); if (!s) return;
+  if (b.dataset.a === 'view') openView(s, sessionSummary(s).label);
+  if (b.dataset.a === 'exp') exportSession(s);
+  if (b.dataset.a === 'del' && confirm('Delete this saved drive from the phone?')) { drives = drives.filter(x => x !== s); store.set(HIST_KEY, drives); renderHistory(); }
+};
+function archive(s) {
+  if (!s.events.length) return;
+  drives.push(s);
+  while (drives.length > HIST_MAX) drives.shift();
+  while (!store.set(HIST_KEY, drives) && drives.length > 1) drives.shift();
+}
+$('bNew').onclick = () => {
+  if (session.events.length && !confirm('Save this drive to History and start a new one?')) return;
+  archive(session); session = newSession(); saveSession(); closeView(); render(); renderHistory();
+};
+function exportSession(s) {
+  const blob = new Blob([toNdjson(s)], { type: 'application/x-ndjson' });
+  const t0 = new Date(s.events.length ? s.events[0].t : Date.parse(s.started));
+  const p = n => String(n).padStart(2, '0');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `wardrive-${(s.tracker || 'NOCALL').replace(/[^A-Z0-9-]/g, '')}-${t0.getFullYear()}${p(t0.getMonth() + 1)}${p(t0.getDate())}-${p(t0.getHours())}${p(t0.getMinutes())}.ndjson`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('bExport').onclick = () => exportSession(session);
+$('bOpen').onclick = () => $('fileIn').click();
+$('fileIn').onchange = async () => {
+  const f = $('fileIn').files[0]; if (!f) return;
   try {
-    device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [KISS_SVC] }, { services: [NUS_SVC] }],
-      optionalServices: [KISS_SVC, NUS_SVC]
-    });
+    const s = fromNdjson(await f.text());
+    if (!s.events.length) throw new Error('no events in the file');
+    openView(s, f.name);
+  } catch (e) { toast('Could not open that file: ' + e.message); }
+  $('fileIn').value = '';
+};
+
+// ---------- viewing and playback ----------
+let playTimer = null;
+function openView(s, label) {
+  view = { session: s, label, cutoff: null };
+  $('viewing').classList.add('on'); $('viewingTxt').textContent = 'Viewing: ' + label;
+  $('play').classList.add('on'); $('bPlay').textContent = 'Play'; $('playTxt').textContent = `${s.events.length} / ${s.events.length}`;
+  follow = false; $('bFollow').classList.remove('on');
+  showPane('Map'); render(); fitToShown();
+}
+function closeView() {
+  stopPlay(); view = null;
+  $('viewing').classList.remove('on'); $('play').classList.remove('on');
+  render();
+}
+$('backLive').onclick = closeView;
+function stopPlay() { if (playTimer) clearInterval(playTimer); playTimer = null; $('bPlay').textContent = 'Play'; }
+$('bPlay').onclick = () => {
+  if (!view) return;
+  if (playTimer) { stopPlay(); return; }
+  const evs = view.session.events; if (!evs.length) return;
+  const t0 = evs[0].t, t1 = evs[evs.length - 1].t, steps = 300, dt = Math.max(1, (t1 - t0) / steps);
+  view.cutoff = t0 - 1; $('bPlay').textContent = 'Pause';
+  playTimer = setInterval(() => {
+    view.cutoff += dt;
+    const n = evs.filter(e => e.t <= view.cutoff).length;
+    $('playTxt').textContent = `${n} / ${evs.length}`;
+    render();
+    if (view.cutoff >= t1) { view.cutoff = null; stopPlay(); render(); }
+  }, 100);
+};
+
+// ---------- map ----------
+let map = null, mapReady = false, meMarker = null, stnMarkers = new Map(), popup = null, firstFix = true;
+const CELL_COLORS = ['match', ['get', 'state'], 'heard', '#4fb06d', 'missed', '#d9534f', '#e08c1a'];
+function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
+
+function initMap() {
+  if (!window.maplibregl) { $('nomap').classList.add('on'); return; }
+  try {
+    map = new maplibregl.Map({ container: 'map', style: STYLES[settings.style] || STYLES.dark, center: [-40, 30], zoom: 1.5, attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false });
+  } catch (e) { $('nomap').classList.add('on'); return; }
+  map.touchZoomRotate.disableRotation();
+  map.on('style.load', addLayers);
+  map.on('error', e => { if (!mapReady) console.warn('map', e && e.error); });
+  map.on('dragstart', e => { if (e.originalEvent) { follow = false; $('bFollow').classList.remove('on'); } });
+  map.on('click', 'cells-fill', e => {
+    const p = e.features[0].properties, by = JSON.parse(p.by || '{}');
+    const byTxt = Object.keys(by).length ? 'Repeated by ' + Object.entries(by).map(([k, v]) => `${esc(k)} (${v})`).join(', ') : 'No repeats heard';
+    showPopup(e.lngLat, `<b>${p.beacons} beacon${p.beacons == 1 ? '' : 's'} here</b><br>${p.heard} heard · ${p.missed} not heard${p.pending > 0 ? ' · ' + p.pending + ' waiting' : ''}<br><span style="color:var(--dim)">${byTxt}</span>`);
+  });
+  map.on('click', 'beacons', e => {
+    const p = e.features[0].properties;
+    showPopup(e.lngLat, `<b>${fmtTime(+p.t)}</b><br>${p.heard === 'true' ? 'Repeated by ' + esc(p.by) : p.heard === 'false' ? 'No repeat heard' : 'Waiting for a repeat'}<br><span style="color:var(--dim)">GPS ±${p.acc} m</span>`);
+  });
+  for (const l of ['cells-fill', 'beacons']) {
+    map.on('mouseenter', l, () => map.getCanvas().style.cursor = 'pointer');
+    map.on('mouseleave', l, () => map.getCanvas().style.cursor = '');
+  }
+}
+function showPopup(ll, html) {
+  if (popup) popup.remove();
+  popup = new maplibregl.Popup({ closeButton: true, maxWidth: '260px' }).setLngLat(ll).setHTML(html).addTo(map);
+}
+function addLayers() {
+  map.addSource('cells', { type: 'geojson', data: emptyFC() });
+  map.addSource('track', { type: 'geojson', data: emptyFC() });
+  map.addSource('beacons', { type: 'geojson', data: emptyFC() });
+  map.addLayer({ id: 'cells-fill', type: 'fill', source: 'cells', paint: { 'fill-color': CELL_COLORS, 'fill-opacity': 0.5 } });
+  map.addLayer({ id: 'cells-line', type: 'line', source: 'cells', paint: { 'line-color': CELL_COLORS, 'line-width': 1.2, 'line-opacity': 0.9 } });
+  map.addLayer({ id: 'track', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5aa3e0', 'line-width': 3, 'line-opacity': 0.75 } });
+  map.addLayer({ id: 'beacons', type: 'circle', source: 'beacons', paint: {
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7],
+    'circle-color': ['match', ['get', 'heard'], 'true', '#4fb06d', 'false', '#d9534f', '#e08c1a'],
+    'circle-stroke-color': '#131211', 'circle-stroke-width': 1.5 } });
+  mapReady = true;
+  renderMap(shown());
+}
+function renderMap(ev) {
+  if (!map || !mapReady || !map.getSource('cells')) return;
+  const cells = summarizeCells(ev, settings.acc);
+  map.getSource('cells').setData({ type: 'FeatureCollection', features: cells.map(c => {
+    const b = cellBounds(c.key);
+    return { type: 'Feature', properties: { state: c.state, beacons: c.beacons, heard: c.heard, missed: c.missed, pending: c.pending, by: JSON.stringify(c.by) },
+      geometry: { type: 'Polygon', coordinates: [[[b.west, b.south], [b.east, b.south], [b.east, b.north], [b.west, b.north], [b.west, b.south]]] } };
+  }) });
+  const fixes = ev.filter(e => e.fix && (e.fix.acc == null || e.fix.acc <= settings.acc));
+  const pts = []; let prev = null;
+  for (const e of fixes) { if (!prev || prev.lat !== e.fix.lat || prev.lon !== e.fix.lon) pts.push([e.fix.lon, e.fix.lat]); prev = e.fix; }
+  map.getSource('track').setData({ type: 'FeatureCollection', features: pts.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } }] : [] });
+  map.getSource('beacons').setData({ type: 'FeatureCollection', features: ev.filter(e => e.kind === 'tx' && e.fix && (e.fix.acc == null || e.fix.acc <= settings.acc)).map(e => ({
+    type: 'Feature', properties: { t: e.t, heard: String(e.heard), acc: e.fix.acc, by: [...new Set((e.echoes || []).flatMap(x => x.by))].join(', ') },
+    geometry: { type: 'Point', coordinates: [e.fix.lon, e.fix.lat] } })) });
+  renderStations(ev);
+}
+// Other stations whose position we decoded, as labelled chips. Digipeaters get an amber ring.
+function renderStations(ev) {
+  const digis = new Set(ev.flatMap(e => e.by || []));
+  const last = new Map();
+  for (const e of ev) if (e.kind === 'rx' && e.pos) last.set(e.raw.split('>')[0], e.pos);
+  for (const [call, m] of stnMarkers) if (!last.has(call)) { m.remove(); stnMarkers.delete(call); }
+  for (const [call, pos] of last) {
+    let m = stnMarkers.get(call);
+    if (!m) {
+      const el = document.createElement('div'); el.className = 'stn'; el.textContent = call;
+      m = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([pos.lon, pos.lat]).addTo(map);
+      stnMarkers.set(call, m);
+    } else m.setLngLat([pos.lon, pos.lat]);
+    m.getElement().classList.toggle('digi', digis.has(call));
+  }
+}
+function updateMe() {
+  if (!map || !lastFix) return;
+  if (!meMarker) { const el = document.createElement('div'); el.className = 'me'; meMarker = new maplibregl.Marker({ element: el }).setLngLat([lastFix.lon, lastFix.lat]).addTo(map); }
+  else meMarker.setLngLat([lastFix.lon, lastFix.lat]);
+  if (follow && !view) {
+    if (firstFix) { map.jumpTo({ center: [lastFix.lon, lastFix.lat], zoom: 13 }); firstFix = false; }
+    else map.easeTo({ center: [lastFix.lon, lastFix.lat], duration: 600 });
+  }
+}
+function fitToShown() {
+  if (!map) return;
+  const pts = shown().filter(e => e.fix).map(e => [e.fix.lon, e.fix.lat]);
+  if (!pts.length) return;
+  const b = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+  map.fitBounds(b, { padding: 60, maxZoom: 15, duration: 0 });
+}
+$('bFollow').onclick = () => {
+  follow = !follow; $('bFollow').classList.toggle('on', follow);
+  if (follow) { if (view) closeView(); firstFix = !lastFix; updateMe(); }
+};
+$('bLayers').onclick = () => { $('layers').classList.toggle('on'); };
+for (const b of $('layers').querySelectorAll('button')) {
+  b.classList.toggle('on', b.dataset.style === settings.style);
+  b.onclick = () => {
+    settings.style = b.dataset.style; saveSettings();
+    for (const x of $('layers').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    $('layers').classList.remove('on');
+    if (map) { mapReady = false; map.setStyle(STYLES[settings.style]); }
+  };
+}
+$('legend').classList.toggle('hide', !settings.legend); $('bLegend').classList.toggle('on', settings.legend);
+$('bLegend').onclick = () => { settings.legend = !settings.legend; saveSettings(); $('legend').classList.toggle('hide', !settings.legend); $('bLegend').classList.toggle('on', settings.legend); };
+
+// ---------- Bluetooth ----------
+async function connect() {
+  if (!navigator.bluetooth) { toast('Web Bluetooth is not available here. Use Chrome on Android.'); return; }
+  if (!myCall()) { toast('Enter your tracker\'s callsign with SSID first, for example N0CALL-9.'); $('call').focus(); return; }
+  try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {}
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [KISS_SVC] }, { services: [NUS_SVC] }], optionalServices: [KISS_SVC, NUS_SVC] });
     device.addEventListener('gattserverdisconnected', onDisconnected);
     await openGatt();
     holdWake();
-  } catch (e) { setStatus('bleStatus', 'Bluetooth', 'bad', e.message); }
+  } catch (e) { setBt('bad', e.message, 'BT'); }
 }
-
 async function openGatt() {
-  setStatus('bleStatus', 'Bluetooth', 'warn', `connecting to ${esc(device.name || 'device')}…`);
+  setBt('warn', `connecting to ${device.name || 'tracker'}…`, '…');
   const server = await device.gatt.connect();
-  let svc = null;
+  let svc;
   try { svc = await server.getPrimaryService(KISS_SVC); mode = 'kiss'; }
-  catch { svc = await server.getPrimaryService(NUS_SVC); mode = 'text'; }
+  catch (e) { svc = await server.getPrimaryService(NUS_SVC); mode = 'text'; }
   const chars = await svc.getCharacteristics();
   notifyChar = chars.find(c => c.properties.notify);
-  if (!notifyChar) throw new Error('no notify characteristic found');
+  if (!notifyChar) throw new Error('the tracker offers no notify characteristic');
   await notifyChar.startNotifications();
   notifyChar.addEventListener('characteristicvaluechanged', onNotify);
-  setStatus('bleStatus', 'Bluetooth', 'ok', `connected to ${esc(device.name || 'tracker')} (${mode === 'kiss' ? 'KISS' : 'TNC2 text'})`);
-  $('connect').disabled = true; $('disconnect').disabled = false;
+  setBt('ok', `connected to ${device.name || 'tracker'} (${mode === 'kiss' ? 'KISS' : 'text'})`, device.name || 'BT');
+  $('bConnect').disabled = true; $('bDisconnect').disabled = false;
+  if (!session.tracker) { session.tracker = myCall(); saveSession(); }
 }
-
 async function onDisconnected() {
-  $('connect').disabled = false; $('disconnect').disabled = true;
-  if (userDisconnect) { userDisconnect = false; setStatus('bleStatus', 'Bluetooth', 'warn', 'disconnected'); return; }
+  $('bConnect').disabled = false; $('bDisconnect').disabled = true;
+  if (userDisconnect) { userDisconnect = false; setBt('', 'disconnected', 'BT'); return; }
   beep();
-  setStatus('bleStatus', 'Bluetooth', 'bad', 'LOST — reconnecting…');
+  setBt('bad', 'LOST, reconnecting…', 'LOST');
   for (let i = 0; i < 10 && device && !device.gatt.connected; i++) {
     await new Promise(r => setTimeout(r, 3000));
-    try { await openGatt(); return; } catch {}
+    try { await openGatt(); return; } catch (e) {}
   }
-  setStatus('bleStatus', 'Bluetooth', 'bad', 'lost — tap Connect');
+  setBt('bad', 'lost. Tap Connect.', 'LOST');
 }
+$('bConnect').onclick = connect;
+$('bDisconnect').onclick = () => { userDisconnect = true; if (device && device.gatt.connected) device.gatt.disconnect(); };
+$('call').addEventListener('change', () => { try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {} });
 
-$('connect').onclick = connect;
-$('disconnect').onclick = () => { userDisconnect = true; if (device && device.gatt.connected) device.gatt.disconnect(); };
-$('export').onclick = () => {
-  const blob = new Blob([JSON.stringify(session, null, 1)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `wardrive-${(session.tracker || myCall()).replace(/[^A-Z0-9-]/g, '')}-${session.started.slice(0, 16).replace(/[:T]/g, '')}.json`;
-  a.click();
+// ---------- settings ----------
+$('win').value = String(settings.win); $('acc').value = String(settings.acc); $('beepSet').value = settings.beep;
+$('win').onchange = () => { settings.win = +$('win').value; saveSettings(); };
+$('acc').onchange = () => { settings.acc = +$('acc').value; saveSettings(); render(); };
+$('beepSet').onchange = () => { settings.beep = $('beepSet').value; saveSettings(); };
+$('bWipe').onclick = () => {
+  if (!confirm('Delete the current drive and every saved drive on this phone? Export anything you want to keep first.')) return;
+  drives = []; store.set(HIST_KEY, drives); session = newSession(); saveSession(); closeView(); render(); renderHistory();
 };
-$('clear').onclick = () => { if (confirm('Clear this session log?')) { session = { started: new Date().toISOString(), tracker: myCall(), events: [] }; save(); render(); } };
+$('ver').textContent = 'LoRa APRS Wardriver, ' + APP_VERSION;
+
+// ---------- bug report link ----------
+function bugMailto(model) {
+  const nav = navigator, uad = nav.userAgentData;
+  const lines = ['What I was doing:', '', 'What happened:', '', '---- details (please leave) ----',
+    'App: LoRa APRS Wardriver ' + APP_VERSION,
+    'Browser: ' + (uad && uad.brands ? uad.brands.map(b => b.brand + ' ' + b.version).join(', ') : nav.userAgent),
+    'Device: ' + [uad && uad.platform, model].filter(Boolean).join(' ') + (uad ? '' : nav.platform || ''),
+    'User agent: ' + nav.userAgent];
+  return 'mailto:wardriver@loraaprs.io?subject=' + encodeURIComponent('Wardriver feedback') + '&body=' + encodeURIComponent(lines.join('\n'));
+}
+try {
+  const bl = $('bugLink'); bl.href = bugMailto('');
+  if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
+    navigator.userAgentData.getHighEntropyValues(['model']).then(v => { bl.href = bugMailto(v.model || ''); }).catch(() => {});
+} catch (e) {}
+
+initMap();
 render();
+if (!myCall()) showPane('Conn');
 </script>
 </body>
 </html>

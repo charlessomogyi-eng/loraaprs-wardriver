@@ -65,4 +65,56 @@ assert.deepStrictEqual(c.extractRxt('x{)!AC1W%J}').hops, [
   { rssi_dbm: -114, snr_db: 4.5, freq_err_hz: -2075 },
 ]);
 
+
+// --- APRS positions (examples from the APRS 1.0.1 spec, not real stations) ---
+const near = (a, b, tol = 1e-4) => assert.ok(Math.abs(a - b) < tol, `${a} != ${b}`);
+let pos = c.parsePosition('!4903.50N/07201.75W-Test 001234');
+near(pos.lat, 49.058333); near(pos.lon, -72.029167);
+assert.strictEqual(pos.symbol, '-'); assert.strictEqual(pos.compressed, false);
+pos = c.parsePosition('@092345z4903.50N/07201.75W>');                 // with timestamp
+near(pos.lat, 49.058333); assert.strictEqual(pos.symbol, '>');
+pos = c.parsePosition('=/5L!!<*e7>7P[');                               // compressed
+near(pos.lat, 49.5); near(pos.lon, -72.75); assert.strictEqual(pos.symbol, '>'); assert.strictEqual(pos.compressed, true);
+pos = c.parsePosition('!4903.50S\\07201.75E#');
+near(pos.lat, -49.058333); near(pos.lon, 72.029167);
+assert.strictEqual(c.parsePosition(':N0CALL   :hello'), null);           // a message, not a position
+assert.strictEqual(c.parsePosition('>status text'), null);
+
+// --- coverage cells ---
+assert.strictEqual(c.cellOf(0.0001, 0.0001), '16/32768/32767');
+assert.strictEqual(c.cellOf(-0.0001, -0.0001), '16/32767/32768');
+const b = c.cellBounds(c.cellOf(49.5, -72.75));
+assert.ok(b.south <= 49.5 && 49.5 <= b.north && b.west <= -72.75 && -72.75 <= b.east);
+assert.ok((b.east - b.west) * 111 * Math.cos(49.5 * Math.PI / 180) < 0.5);   // under half a km wide
+
+const fx = (lat, lon, acc = 5) => ({ lat, lon, acc });
+const evs = [
+  { kind: 'tx', heard: true, echoes: [{ by: ['W1DIG-10'] }], fix: fx(49.5, -72.75) },
+  { kind: 'tx', heard: false, fix: fx(49.5001, -72.7501) },             // same cell
+  { kind: 'tx', heard: false, fix: fx(49.6, -72.75) },                  // another cell
+  { kind: 'tx', fix: fx(49.7, -72.75) },                                // still waiting
+  { kind: 'tx', heard: true, fix: fx(49.8, -72.75, 500) },              // bad fix: left out
+  { kind: 'tx', heard: true, fix: null },                               // no fix: left out
+  { kind: 'rx', fix: fx(49.5, -72.75) },                                // not ours: left out
+];
+const cells = c.summarizeCells(evs, 100);
+assert.strictEqual(cells.length, 3);
+const byKey = Object.fromEntries(cells.map(x => [x.key, x]));
+const c1 = byKey[c.cellOf(49.5, -72.75)];
+assert.deepStrictEqual([c1.state, c1.beacons, c1.heard, c1.missed], ['heard', 2, 1, 1]);
+assert.deepStrictEqual(c1.by, { 'W1DIG-10': 1 });
+assert.strictEqual(byKey[c.cellOf(49.6, -72.75)].state, 'missed');
+assert.strictEqual(byKey[c.cellOf(49.7, -72.75)].state, 'pending');
+
+// --- NDJSON round trip, and old JSON exports still open ---
+const sess = { id: 'abc', started: '2026-01-01T00:00:00.000Z', tracker: 'N0CALL-8', events: [
+  { t: 1, kind: 'tx', raw: out[0], body: 'x', fix: fx(49.5, -72.75) }, { t: 2, kind: 'bad', raw: '(not a valid AX.25 frame) c0 00' }] };
+const nd = c.toNdjson(sess);
+assert.strictEqual(nd.trim().split('\n').length, 3);
+const back = c.fromNdjson(nd);
+assert.strictEqual(back.tracker, 'N0CALL-8');
+assert.deepStrictEqual(back.events, sess.events);
+assert.deepStrictEqual(c.fromNdjson(JSON.stringify(sess, null, 1)).events, sess.events);
+assert.strictEqual(c.hex([0xc0, 0x0a]), 'c0 0a');
+
 console.log('all parser tests passed');
