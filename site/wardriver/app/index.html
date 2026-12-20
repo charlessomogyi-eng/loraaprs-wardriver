@@ -1119,7 +1119,14 @@ async function checkHealth() {
   try { const h = await api('/v1/health'); ok = h.ok; } catch (e) {}
   if (ok) { apiFails = 0; apiUp = true; setOutage(null); return; }
   apiFails++;
-  if (apiFails >= 2) { apiUp = false; setOutage(navigator.onLine ? 'down' : 'offline'); }
+  if (apiFails >= 2) {
+    apiUp = false;
+    // The server did not answer twice. Is it us or the phone? Try our own website: if that answers, the server has
+    // a problem; if it does not either, the phone has no usable data connection.
+    let siteUp = false;
+    try { await fetch(new URL('../status.json', location.href).href + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(6000) }); siteUp = true; } catch (e) {}
+    setOutage(navigator.onLine && siteUp ? 'down' : 'offline');
+  }
   else retryTimer = setTimeout(checkHealth, 10000);
 }
 window.addEventListener('online', checkHealth);
