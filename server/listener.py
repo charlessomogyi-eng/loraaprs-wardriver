@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS packets (
 );
 CREATE INDEX IF NOT EXISTS packets_src_time ON packets (src, rx_utc);
 CREATE INDEX IF NOT EXISTS packets_igate ON packets (igate);
+CREATE INDEX IF NOT EXISTS packets_time ON packets (rx_utc);
 """
 
 

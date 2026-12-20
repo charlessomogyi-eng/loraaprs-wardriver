@@ -82,3 +82,10 @@ sudo systemctl restart loraaprs-wardriver-listener
 python3 server/test_listener.py
 python3 server/test_api.py
 ```
+
+## Stats
+
+`GET /v1/stats?hours=1|6|24&grid=FN20` returns a network overview for the phone page's Stats tab.
+The API recomputes it in the background every 5 minutes, so requests never wait on the database.
+The optional `grid` (4-character Maidenhead locator) adds the stations last heard in that square;
+the phone sends only the grid, never its position.

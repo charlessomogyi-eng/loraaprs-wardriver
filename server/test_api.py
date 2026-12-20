@@ -26,6 +26,13 @@ try:
     assert get("/v1/heard?call=bad%20call")[0] == 400
     assert get("/v1/heard?call=N0CALL-8&since=2020-01-01T00:00:00Z")[0] == 400   # more than 7 days
     assert get("/nope")[0] == 404
+    c, b, h = get("/v1/stats?hours=24&grid=fn20", "https://loraaprs.io")
+    assert c == 200 and b["totals"]["packets"] == 2 and b["totals"]["igates"] == 1 and b["top_igates"][0]["call"] == "W1GATE-10", b
+    assert len(b["per_hour"]) == 24 and sum(x["packets"] for x in b["per_hour"]) == 2, b["per_hour"]
+    assert b["grid"]["grid"] == "FN20" and b["new_stations_ready"] is False, b.get("grid")
+    assert get("/v1/stats?hours=5")[0] == 400 and get("/v1/stats?grid=ZZ99")[0] == 400
+    import api as A
+    assert A.grid4(40.4, -74.5) == "FN20" and A.grid4(48.85, 2.35) == "JN18" and A.grid4(-33.9, 151.2) == "QF56"
     out = subprocess.run([sys.executable, os.path.join(HERE, "monitor.py"), "print"], env=env, capture_output=True, text=True).stdout
     assert "Packets, last 10 min: 1" in out and "API on the server (HTTP): 200" in out, out
 finally:

@@ -117,6 +117,20 @@
   .empty { color:var(--dim); text-align:center; padding:40px 10px; }
 
   /* cards and forms */
+  .st-cards { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:10px; }
+  .st-cards div { background:var(--card); border-radius:10px; padding:9px 10px; }
+  .st-cards b { display:block; font:700 20px var(--mono); color:var(--text); }
+  .st-cards span { font-size:11.5px; color:var(--dim); }
+  .st-row { display:flex; gap:6px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .st-row button { background:var(--card2); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:13px; color:var(--dim); }
+  .st-row button.on { border-color:var(--amber); color:var(--amber); }
+  .st-bars { display:flex; align-items:flex-end; gap:2px; height:110px; padding-top:6px; }
+  .st-bars i { flex:1; background:var(--blue); border-radius:3px 3px 0 0; min-height:1px; }
+  .st-axis { display:flex; justify-content:space-between; font:11px var(--mono); color:var(--faint); margin-top:4px; }
+  table.st { width:100%; border-collapse:collapse; font-size:13px; }
+  table.st td { padding:4px 2px; border-bottom:1px solid var(--line); }
+  table.st td.n { text-align:right; font-family:var(--mono); color:var(--dim); white-space:nowrap; }
+  table.st td.c { font-family:var(--mono); }
   h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:18px 2px 8px; }
   h2:first-child { margin-top:4px; }
   .card { background:var(--card); border-radius:12px; padding:12px; margin-bottom:10px; }
@@ -143,7 +157,7 @@
   .play button { background:var(--amber); color:#1b1206; border:0; border-radius:999px; padding:6px 12px; font-weight:700; }
 
   /* bottom tabs */
-  nav { display:grid; grid-template-columns:repeat(5,1fr); background:var(--bar); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  nav { display:grid; grid-template-columns:repeat(6,1fr); background:var(--bar); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   nav button { background:none; border:0; padding:8px 0 7px; color:var(--faint); font-size:11.5px; display:flex; flex-direction:column; align-items:center; gap:3px; }
   nav button svg { width:23px; height:23px; }
   nav button.on { color:var(--amber); }
@@ -236,6 +250,16 @@
   </div></section>
 
   <!-- CONNECT -->
+  <!-- STATS -->
+  <section class="pane" id="paneStats"><div class="pad">
+    <div class="st-row">
+      <button data-h="1">1 h</button><button data-h="6">6 h</button><button data-h="24" class="on">24 h</button>
+      <span class="note" id="stWhen" style="margin-left:auto">—</span>
+    </div>
+    <div class="note" id="stMsg" style="margin-bottom:10px">LoRa APRS traffic seen on APRS-IS by our server (packets with an APL… destination, worldwide).</div>
+    <div id="stBody"></div>
+  </div></section>
+
   <section class="pane" id="paneConn"><div class="pad">
     <h2>Tracker</h2>
     <div class="card">
@@ -310,6 +334,7 @@
   <button data-p="Map" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>Map</button>
   <button data-p="Log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Log</button>
   <button data-p="Hist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>History</button>
+  <button data-p="Stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Stats</button>
   <button data-p="Conn"><span class="badge" id="connBadge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></span>Connect</button>
   <button data-p="Set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Settings</button>
 </nav>
@@ -580,6 +605,7 @@ function showPane(p) {
   if (p === 'Map' && map) setTimeout(() => map.resize(), 0);
   if (p === 'Log') renderLog();
   if (p === 'Hist') renderHistory();
+  if (p === 'Stats') loadStats();
 }
 
 // ---------- GPS ----------
@@ -1056,6 +1082,72 @@ async function checkIgates() {
   } catch (e) { checkHealth(); }
   igBusy = false;
 }
+// ---------- Stats tab: /v1/stats ----------
+let stHours = 24, stTimer = null;
+const TOCALLS = { APLRG1: 'CA2RXU iGate firmware', APLRT1: 'CA2RXU tracker firmware' };
+function gridOf(lat, lon) {
+  if (!(lat >= -90 && lat < 90 && lon >= -180 && lon < 180)) return '';
+  lon += 180; lat += 90;
+  return String.fromCharCode(65 + Math.floor(lon / 20), 65 + Math.floor(lat / 10)) + Math.floor(lon % 20 / 2) + Math.floor(lat % 10);
+}
+const num = n => (n == null ? '—' : Number(n).toLocaleString());
+const pct = (a, b) => (b ? Math.round(a / b * 100) + '%' : '—');
+function stTable(rows, cols) {
+  if (!rows.length) return '<div class="note">Nothing yet.</div>';
+  return '<table class="st">' + rows.map(r => '<tr>' + cols.map(([k, cls, f]) => `<td class="${cls || ''}">${esc(f ? f(r) : String(r[k]))}</td>`).join('') + '</tr>').join('') + '</table>';
+}
+async function loadStats() {
+  clearTimeout(stTimer);
+  if (!$('paneStats').classList.contains('on')) return;
+  stTimer = setTimeout(loadStats, 300000);
+  const grid = lastFix ? gridOf(lastFix.lat, lastFix.lon) : '';
+  $('stWhen').textContent = 'loading…';
+  let r;
+  try { r = await fetch(`${API_BASE}/v1/stats?hours=${stHours}${grid ? '&grid=' + grid : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) }); }
+  catch (e) { $('stWhen').textContent = navigator.onLine ? 'server not answering' : 'offline'; return; }
+  if (!r.ok) { $('stWhen').textContent = 'server error ' + r.status; return; }
+  const d = await r.json(), t = d.totals;
+  $('stWhen').textContent = 'as of ' + new Date(d.now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const max = Math.max(1, ...d.per_hour.map(h => h.packets));
+  const hrLabel = h => new Date(h.hour.replace(':00Z', ':00:00Z')).toLocaleTimeString([], { hour: 'numeric' });
+  let html = `<div class="st-cards">
+    <div><b>${num(t.packets)}</b><span>packets</span></div>
+    <div><b>${num(t.stations)}</b><span>stations</span></div>
+    <div><b>${num(t.igates)}</b><span>iGates gating RF</span></div>
+    <div><b>${pct(t.rf_gated, t.packets)}</b><span>heard on RF by an iGate</span></div>
+    <div><b>${pct(t.digipeated, t.packets)}</b><span>went through a digipeater</span></div>
+    <div><b>${num(t.stations_with_position)}</b><span>stations with a position</span></div>
+  </div>`;
+  if (d.grid) {
+    const g = d.grid;
+    html += `<h2>Your area: grid ${esc(g.grid)}</h2><div class="card"><div class="note" style="margin-bottom:6px">${num(g.count)} station${g.count == 1 ? '' : 's'} last heard in this grid square (about 110 × 170 km), ${num(g.igates)} of them iGates. Only the grid square is sent to the server, not your position.</div>`
+      + stTable(g.stations.slice(0, 15), [['call', 'c'], ['', '', r => r.igate ? `iGate · ${num(r.rf_gated_for_others)} gated` : (TOCALLS[r.tocall] || r.tocall)], ['', 'n', r => num(r.packets) + ' pkts']])
+      + (g.count > 15 ? `<div class="note" style="margin-top:6px">Top 15 shown: iGates first, then the busiest.</div>` : '') + '</div>';
+  } else {
+    html += `<div class="note" style="margin:0 2px 10px">Get a GPS fix to also see the stations in your own grid square.</div>`;
+  }
+  html += `<h2>Packets per hour</h2><div class="card"><div class="st-bars">${d.per_hour.map(h => `<i style="height:${Math.max(1, h.packets / max * 100)}%" data-t="${esc(hrLabel(h))}: ${num(h.packets)} packets, ${num(h.rf)} heard on RF"></i>`).join('')}</div>
+    <div class="st-axis"><span>${esc(hrLabel(d.per_hour[0]))}</span><span>now</span></div>
+    <div class="note" id="stBarNote" style="margin-top:6px">Busiest hour: ${num(max)} packets. Tap a bar for its numbers.</div></div>`;
+  html += `<h2>Busiest iGates (packets heard on RF)</h2><div class="card">${stTable(d.top_igates, [['call', 'c'], ['rf_packets', 'n', r => num(r.rf_packets)]])}</div>`;
+  html += `<h2>Busiest digipeaters</h2><div class="card">${stTable(d.top_digis, [['call', 'c'], ['repeats', 'n', r => num(r.repeats)]])}</div>`;
+  html += `<h2>Chattiest stations</h2><div class="card">${stTable(d.top_stations, [['call', 'c'], ['', 'n', r => num(r.packets) + ' · ' + r.per_hour + '/h']])}</div>`;
+  html += `<h2>Software (destination field)</h2><div class="card">${stTable(d.software, [['tocall', 'c', r => r.tocall + (TOCALLS[r.tocall] ? ' · ' + TOCALLS[r.tocall] : '')], ['packets', 'n', r => pct(r.packets, t.packets)]])}</div>`;
+  html += `<h2>Stations by grid field</h2><div class="card">${stTable(d.fields, [['field', 'c'], ['stations', 'n', r => num(r.stations)]])}</div>`;
+  html += `<h2>New stations</h2><div class="card">${d.new_stations_ready
+      ? (d.new_stations.length ? '<div class="note" style="margin-bottom:6px">First heard in this window.</div>' + stTable(d.new_stations.map(c => ({ c })), [['c', 'c']]) : '<div class="note">None in this window.</div>')
+      : '<div class="note">Shown once the server has a day more history than the window.</div>'}</div>`;
+  html += `<div class="note" style="margin:6px 2px 20px">Server database: about ${num(d.db.packets_about)} packets since ${esc(new Date(d.db.oldest).toLocaleString())}, ${d.db.mb} MB. Numbers refresh every 5 minutes.</div>`;
+  $('stBody').innerHTML = html;
+  const bars = $('stBody').querySelector('.st-bars');
+  if (bars) bars.onclick = ev => { const i = ev.target.closest('i'); if (i) { $('stBarNote').textContent = i.dataset.t; for (const x of bars.children) x.style.opacity = x === i ? 1 : .55; } };
+}
+for (const b of document.querySelectorAll('#paneStats [data-h]')) b.onclick = () => {
+  stHours = +b.dataset.h;
+  for (const x of document.querySelectorAll('#paneStats [data-h]')) x.classList.toggle('on', x === b);
+  loadStats();
+};
+
 // ---------- announcement banner: site/wardriver/status.json (edit it and push to post or clear a message) ----------
 function showNotice(j) {
   const msg = j && typeof j.message === 'string' ? j.message.trim().slice(0, 400) : '';

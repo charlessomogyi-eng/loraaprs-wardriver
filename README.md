@@ -20,6 +20,7 @@ digipeater would help most.
 | `site/wardriver/index.html` | The wardriver guide |
 | `site/wardriver/app/index.html` | Single-file phone page (Chrome on Android, Web Bluetooth). Tabs: Map, Log, History, Connect, Settings. Connects to a tracker over BLE, logs beacons with GPS, matches digi repeats, colors coverage squares on a MapLibre map, exports and replays drives as NDJSON. |
 | `test/parser.test.js` | Tests for the pure code inside the page: KISS / AX.25 / RXT parsing, APRS positions, coverage squares, NDJSON. Run `node test/parser.test.js`. |
+| Stats tab | Network overview from the server (`/v1/stats`): packets, stations, iGates, packets per hour, busiest iGates, digipeaters and stations, software, stations in your own grid square. |
 | `site/wardriver/app/sw.js` | Offline copy: saves the page and the map library so the page opens without a connection. The network always comes first, so updates are never held back. |
 | `site/wardriver/status.json` | Announcement banner for the phone page (see below) |
 | `wrangler.jsonc` | Cloudflare Worker config (static files only) |
