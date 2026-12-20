@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wardriver · loraaprs.io</title>
+<meta name="description" content="A free LoRa APRS wardriver. Drive with a tracker, log every beacon with your phone's GPS, and see which ones a digipeater repeated.">
+<meta name="theme-color" content="#131211">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="/"><span class="dot"></span>LoRa APRS <small>loraaprs.io</small></a>
+    <nav class="menu" aria-label="Main">
+      <a href="/getting-started/">Getting started</a>
+      <a href="/wardriver/" aria-current="page">Wardriver</a>
+      <a href="/rfplanner/">RF Planner</a>
+      <a href="/apps/">Apps</a>
+      <a href="/shop/">Shop</a>
+      <a href="/community/">Community</a>
+      <a href="/#resources">Resources</a>
+      <a href="/about/">About</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap guide">
+    <div class="construction" role="note">
+      <b>Under construction</b>
+      <span>The wardriver is not released yet. Expect rough edges.</span>
+    </div>
+
+    <div class="hero" style="padding-top:34px;padding-bottom:10px">
+      <div class="eyebrow">Wardriver</div>
+      <h1>Drive. Beacon. See what heard you.</h1>
+      <p class="lead">Connect your phone to a LoRa APRS tracker, drive around, and the wardriver logs each beacon with your GPS position and whether a digipeater repeated it.</p>
+      <div class="btns">
+        <a class="btn primary" href="/wardriver/app/">Open the wardriver</a>
+        <a class="btn ghost" href="/getting-started/">New to LoRa APRS?</a>
+      </div>
+      <div class="chips" style="margin-top:22px">
+        <a href="#does">What it does</a>
+        <a href="#need">What you need</a>
+        <a href="#tracker">Tracker settings</a>
+        <a href="#drive">First drive</a>
+        <a href="#log">Reading the log</a>
+        <a href="#trouble">Troubleshooting</a>
+        <a href="#next">What is next</a>
+      </div>
+    </div>
+
+    <div class="banner">
+      <p><b>Under construction: the wardriver is not released yet.</b> This is a test build, and the Bluetooth link has not been verified on real hardware. Want coverage prediction now? The <a href="/rfplanner/">RF planner</a> is live. Found a bug? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report it</a>.</p>
+    </div>
+
+    <section id="does" class="part">
+      <h2>What it does, and what it does not</h2>
+      <ul class="plain">
+        <li><b>It listens to your tracker over Bluetooth LE.</b> When the tracker beacons, the page logs it with your phone's GPS position and time.</li>
+        <li><b>It marks each beacon.</b> Green if the tracker hears a digipeater repeat it within about 45 seconds, red if not, blue while it is still waiting.</li>
+        <li><b>The log stays on your phone.</b> Nothing is uploaded. You can export it as a JSON file.</li>
+      </ul>
+      <div class="callout"><b>It does not transmit.</b> The tracker sends its own beacons, so the tracker needs its own GPS fix (or another way to beacon). A T3 set up the phone-GPS way, with GPS disabled, will not beacon on its own and gives you nothing to log.</div>
+      <div class="callout"><b>Red does not mean nobody heard you.</b> An iGate may have picked it up without repeating it. Checking that against the internet side is planned for the server, not built yet.</div>
+    </section>
+
+    <section id="need" class="part">
+      <h2>What you need</h2>
+      <ul class="links" style="margin-top:14px">
+        <li><b>An amateur radio license.</b><span>Your callsign goes out in every beacon.</span></li>
+        <li><b>A tracker with GPS.</b><span>Built for a LILYGO T-Deck Plus (433 MHz) running the F4MLV tracker firmware, a fork of the CA2RXU project. It works as a plain tracker on our bench, and a nearby iGate hears it. The wardriver's connection to it has not been tested yet. Other trackers with Bluetooth LE may work if they speak KISS or plain text packets, but that is also untested. Parts are on the <a href="/shop/">shopping list</a>.</span></li>
+        <li><b>An Android phone with Chrome.</b><span>The wardriver uses Web Bluetooth, which Chrome on Android supports. iPhones do not support it in the browser. A native app is on the roadmap.</span></li>
+        <li><b>A digipeater or other repeater in range.</b><span>Green dots need a station that repeats your beacon. Without one, every dot will be red. See who is on the air near you on <a href="https://aprs.fi">aprs.fi</a>: its developer says almost all LoRa devices use a destination callsign starting with APL, so a filter on that finds most of them.</span></li>
+      </ul>
+      <p style="margin-top:14px">New to the radio side? Start with <a href="/getting-started/#basics">the basics</a> and <a href="/getting-started/#home">building a home station</a>.</p>
+    </section>
+
+    <section id="tracker" class="part">
+      <h2>Set up the tracker</h2>
+      <p class="sub">These are the settings the wardriver cares about. Check them after flashing.</p>
+      <table class="kv">
+        <tr><td>Frequency</td><td>433.775 MHz</td></tr>
+        <tr><td>Spreading factor</td><td>12</td></tr>
+        <tr><td>Bandwidth / coding rate</td><td>125 kHz / 4/5</td></tr>
+        <tr><td>Callsign</td><td>Yours plus an SSID, such as N0CALL-8</td></tr>
+        <tr><td>Beacon path</td><td>WIDE1-1,WIDE2-1</td></tr>
+        <tr><td>Beacon profile</td><td>Car or Fast, not Runner</td></tr>
+        <tr><td>Bluetooth</td><td>On (off by default, and off again after every restart on the T-Deck)</td></tr>
+        <tr><td>Bluetooth mode</td><td>BLE, not Classic</td></tr>
+        <tr><td>Format</td><td>KISS (the page also reads plain text)</td></tr>
+        <tr><td>APRS-IS, repeater, digipeater</td><td>Off on the tracker</td></tr>
+      </table>
+      <ul class="plain" style="margin-top:16px">
+        <li><b>Path.</b> The T-Deck firmware's default path is <code>WIDE1-1</code> only. Set <code>WIDE1-1,WIDE2-1</code> as in the guide.</li>
+        <li><b>Beacon profile.</b> The firmware's default smart-beacon profile is Runner, which beacons far less often than you want in a car. Pick Car or Fast. It sets how many dots you get.</li>
+        <li><b>Bluetooth.</b> The T-Deck uses BLE only. An older CA2RXU tracker set to Bluetooth Classic (the APRSdroid setup in the guide) will not work with this page, so switch it to BLE with KISS.</li>
+        <li><b>Wi-Fi.</b> Keep the tracker's Wi-Fi off. On the T-Deck, Wi-Fi and Bluetooth cannot run at the same time (read from the firmware source).</li>
+        <li><b>Bluetooth is off after every restart.</b> On the T-Deck, tap SET, then Bluetooth, and flip the switch each time you power it on. Its status goes from OFF to Waiting, then Connected. The "Enable Bluetooth" setting in the web config is saved but does not start it at boot (we saw this on our T-Deck).</li>
+        <li><b>Your own beacons reach the page.</b> The T-Deck firmware passes the beacons it transmits, and the repeats it hears, to the phone over Bluetooth. That is how the wardriver sees them. We read this in the source and have not yet seen it work with the page, so enter the tracker's exact callsign, SSID included.</li>
+        <li><b>No signal strength over Bluetooth.</b> The link carries the packet, not the RSSI or SNR the tracker measured. You see those on the tracker's screen. The log shows signal numbers only when a repeater adds an RXT report to the echo.</li>
+        <li><b>Bluetooth may sleep when idle.</b> The firmware has an idle power-saving mode. We have not verified when it kicks in. If the link drops, flip the switch off and on again.</li>
+        <li><b>Name.</b> The default Bluetooth name is <code>LoRaTracker</code>, and you can change it in the web config. Chrome's picker lists any device that offers the KISS or text service, under whatever name you gave it, so every tracker can have its own name.</li>
+      </ul>
+
+      <h3 style="margin-top:26px">Flashing the T-Deck Plus</h3>
+      <p>This flasher worked on our T-Deck Plus (firmware v2.12.1). The steps are from the firmware's own instructions.</p>
+      <ol class="plain">
+        <li>Open the <a href="https://moricef.github.io/LoRa_APRS_Tracker/">F4MLV web flasher</a> in Chrome or Edge on a computer.</li>
+        <li>Put the T-Deck in download mode: hold the trackball center while switching it on for 2 to 3 seconds. The screen stays black with no backlight.</li>
+        <li>Choose <b>T-Deck Plus 433</b>, tick <b>Erase device</b>, and install. Do not unplug it while it writes.</li>
+        <li>Insert a FAT32 microSD card (32 GB is fine) with the unit switched off.</li>
+        <li>On first boot it opens a setup Wi-Fi network. Join it and enter the settings above.</li>
+      </ol>
+      <p>A T3 with CA2RXU firmware is a different path, see <a href="/getting-started/#tracker">Getting started, Part 4</a>.</p>
+    </section>
+
+    <section id="drive" class="part">
+      <h2>Your first drive</h2>
+      <ol class="steps" style="margin-top:14px">
+        <li><b>Close other Bluetooth apps</b><span>A tracker talks to one app at a time. Close APRS Connect, APRSdroid or anything else connected to it first.</span></li>
+        <li><b>Turn Bluetooth on at the tracker</b><span>On a T-Deck, tap SET, then Bluetooth, and flip the switch until it says Waiting.</span></li>
+        <li><b>Open the wardriver in Chrome on your phone</b><span>Go to loraaprs.io/wardriver/app and enter your callsign.</span></li>
+        <li><b>Connect to the tracker</b><span>Tap connect and pick your tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first.</span></li>
+        <li><b>Allow location</b><span>The page needs your phone's GPS to stamp each beacon with a position.</span></li>
+        <li><b>Keep the screen on and drive</b><span>Each time the tracker beacons, the page logs it. If the screen locks, logging can stop.</span></li>
+        <li><b>Export your log when you are done</b><span>The log is saved on your phone and can be exported as JSON.</span></li>
+      </ol>
+      <div class="callout" style="margin-top:18px"><b>Expect a few dots, not a flood.</b> An 80-character packet takes about 3 seconds on the air at SF12 on a shared channel, and the dots follow your tracker's beacon rate. Beacon sparingly and keep the path short, as the <a href="/getting-started/#habits">good habits</a> say.</div>
+      <div class="callout"><b>Your route is public if an iGate hears you.</b> Beacons that reach an iGate show on aprs.fi. Adding <code>RFONLY</code> or <code>NOGATE</code> to the path keeps them off the internet, but then no iGate will pass them on either.</div>
+    </section>
+
+    <section id="log" class="part">
+      <h2>Reading the log</h2>
+      <p class="sub">A beacon turns green if the tracker hears it repeated within about 45 seconds. If that never happens, it turns red.</p>
+      <div class="legend">
+        <span><i style="background:var(--good)"></i>Heard and repeated</span>
+        <span><i style="background:#d9534f"></i>Not heard</span>
+        <span><i style="background:#5b9bd5"></i>Beacon sent, waiting</span>
+      </div>
+      <p class="sub" style="margin-top:14px">A red dot means nobody repeated the beacon in a way your tracker could hear. It does not prove nobody received it.</p>
+    </section>
+
+    <section id="trouble" class="part">
+      <h2>Troubleshooting</h2>
+      <div class="tw"><table class="tbl">
+        <thead><tr><th>Problem</th><th>What to check</th></tr></thead>
+        <tbody>
+          <tr><td>The connect button does nothing, or there is no Bluetooth option</td><td>Use Chrome on Android over https. iPhones and most desktop setups will not work.</td></tr>
+          <tr><td>Your tracker is not in Chrome's list</td><td>Bluetooth must be on at the tracker, in BLE mode, with its Wi-Fi off. Close any other app that is connected to it.</td></tr>
+          <tr><td>It connects but nothing is logged</td><td>The tracker has to beacon by itself. Check it has a GPS fix and that its beacon profile is not Runner.</td></tr>
+          <tr><td>Every dot is red</td><td>Nobody repeated you, or no repeater is in range. Check the path is <code>WIDE1-1,WIDE2-1</code> and look for repeaters near you.</td></tr>
+          <tr><td>Logging stopped while driving</td><td>The screen locked. Keep it on and keep the page in front.</td></tr>
+          <tr><td>Bluetooth is off after a restart</td><td>Expected on the T-Deck. Flip the switch on the tracker's screen again each time you power it on.</td></tr>
+          <tr><td>The link drops after a few idle minutes</td><td>The tracker may be putting Bluetooth to sleep. Flip the switch off and on again.</td></tr>
+        </tbody>
+      </table></div>
+      <p>Something else wrong? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report a bug</a> or email <b>wardriver@loraaprs.io</b>. Tell us what you were doing, what happened, and your phone and Chrome version. The wardriver app has a report link that fills in the version and device for you.</p>
+    </section>
+
+    <section id="next" class="part">
+      <h2>What is next</h2>
+      <ul class="plain">
+        <li>A server that matches your beacons against what iGates heard, so red dots can be told apart.</li>
+        <li>A map in the page, redesigned to match this site.</li>
+        <li>A native Android app that keeps logging with the screen off, and one for iPhone.</li>
+        <li>Drawing your drives on top of the <a href="/rfplanner/">RF planner</a>'s predicted coverage, to compare it against what you measured.</li>
+      </ul>
+      <div class="btns" style="margin:20px 0 10px">
+        <a class="btn primary" href="/wardriver/app/">Open the wardriver</a>
+        <a class="btn ghost" href="/getting-started/">Getting started</a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>LoRa APRS tools for everyone. Open source, MIT license.</span>
+    <span><a href="/about/">About</a> · <a href="mailto:hello@loraaprs.io">hello@loraaprs.io</a> · 73 and see you on the air</span>
+  </div>
+</footer>
+
+</body>
+</html>

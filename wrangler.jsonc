@@ -1,0 +1,10 @@
+// Cloudflare Worker for the LoRa APRS Wardriver: static assets only, no code.
+// It is served at loraaprs.io/wardriver* by a route set in the Cloudflare dashboard.
+// Cloudflare's GitHub integration deploys ./site on every push to main.
+{
+  "name": "loraaprs-wardriver",
+  "compatibility_date": "2026-12-18",
+  "assets": {
+    "directory": "./site"
+  }
+}

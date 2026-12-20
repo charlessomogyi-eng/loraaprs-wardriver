@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRaAPRSWarDriver (test build)</title>
+<style>
+  :root { --bg:#0f1418; --card:#182027; --text:#e6edf3; --dim:#8b98a5; --green:#3fb950; --red:#f85149; --amber:#d29922; --blue:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:12px 14px; background:var(--card); border-bottom:1px solid #26313a; }
+  header h1 { margin:0; font-size:17px; }
+  header small { color:var(--dim); }
+  main { padding:12px; max-width:720px; margin:0 auto; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  input { background:#0b1014; color:var(--text); border:1px solid #33414d; border-radius:6px; padding:9px; font-size:16px; width:140px; text-transform:uppercase; }
+  button { background:var(--blue); color:#05101c; border:0; border-radius:6px; padding:10px 14px; font-size:15px; font-weight:600; }
+  button.secondary { background:#2a3540; color:var(--text); }
+  button:disabled { opacity:.45; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:10px 0; }
+  .stat { background:var(--card); border-radius:8px; padding:8px; text-align:center; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { font-size:11px; color:var(--dim); }
+  .status { font-size:13px; color:var(--dim); margin:4px 0; }
+  .status .ok { color:var(--green); } .status .bad { color:var(--red); } .status .warn { color:var(--amber); }
+  #log { list-style:none; padding:0; margin:0; }
+  #log li { background:var(--card); border-left:4px solid #33414d; border-radius:6px; padding:7px 9px; margin-bottom:6px; font-size:13px; }
+  #log li.tx { border-left-color:var(--blue); }
+  #log li.tx.heard { border-left-color:var(--green); }
+  #log li.tx.missed { border-left-color:var(--red); }
+  #log li.echo { border-left-color:var(--green); }
+  #log li.rx { border-left-color:#6e7681; }
+  #log .meta { color:var(--dim); font-size:11px; }
+  #log .raw { font-family: ui-monospace, Menlo, Consolas, monospace; word-break:break-all; font-size:11.5px; color:#c9d1d9; margin-top:3px; }
+  .note { font-size:12px; color:var(--dim); line-height:1.4; }
+</style>
+</head>
+<body>
+<div style="background:#2a1f0c;border-bottom:3px solid var(--amber);color:var(--amber);text-align:center;padding:10px 12px;font-weight:900;font-size:20px;letter-spacing:.08em">UNDER CONSTRUCTION</div>
+<header>
+  <div style="margin-bottom:6px;font-size:13px"><a href="/" style="color:var(--blue)">&larr; loraaprs.io</a> &nbsp;·&nbsp; <a href="/wardriver/" style="color:var(--blue)">Wardriver guide</a> &nbsp;·&nbsp; <a href="/getting-started/" style="color:var(--blue)">Getting started</a></div>
+  <h1>LoRaAPRSWarDriver <small>test build</small></h1>
+  <small>BLE KISS link to a CA2RXU / F4MLV tracker. Logs beacons, digipeated echoes and RXT signal reports with phone GPS.</small>
+</header>
+<main>
+  <div class="row">
+    <label for="call">Tracker</label>
+    <input id="call" value="" placeholder="N0CALL-9" autocomplete="off" spellcheck="false">
+    <button id="connect">Connect</button>
+    <button id="disconnect" class="secondary" disabled>Disconnect</button>
+  </div>
+  <div class="row">
+    <button id="export" class="secondary">Export JSON</button>
+    <button id="clear" class="secondary">Clear session</button>
+  </div>
+  <div class="status" id="bleStatus">Bluetooth: <span class="warn">not connected</span></div>
+  <div class="status" id="gpsStatus">GPS: <span class="warn">waiting</span></div>
+  <div class="status" id="wakeStatus">Screen lock: <span class="warn">not held</span></div>
+
+  <div class="stats">
+    <div class="stat"><b id="sTx">0</b><span>beacons</span></div>
+    <div class="stat"><b id="sHeard">0</b><span>RF echoed</span></div>
+    <div class="stat"><b id="sRxt">0</b><span>with RXT</span></div>
+    <div class="stat"><b id="sRx">0</b><span>others heard</span></div>
+  </div>
+
+  <ul id="log"></ul>
+
+  <p class="note">A beacon turns green when a digipeater is heard repeating it within 45 s, red if not. APRS-IS (iGate) checks are done server-side later; red here only means no RF echo reached the tracker. Keep the tracker's APRS-IS off so beacons only reach the internet over RF.</p>
+
+  <p class="note" id="bugRow">Something wrong? <a id="bugLink" href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback" style="color:var(--blue)">Report a bug</a>, or email <span style="user-select:all">wardriver@loraaprs.io</span>. Include what you were doing and what happened.</p>
+</main>
+
+<script id="core">
+// ---------- KISS / AX.25 / RXT core (pure functions, no DOM) ----------
+const FEND = 0xC0, FESC = 0xDB, TFEND = 0xDC, TFESC = 0xDD;
+
+// Stream parser: feed bytes, get complete KISS data frames (payload after the command byte).
+function makeKissParser(onFrame) {
+  let buf = [], inFrame = false, esc = false;
+  return function feed(bytes) {
+    for (const b of bytes) {
+      if (b === FEND) {
+        if (inFrame && buf.length > 1) {
+          const cmd = buf[0];
+          if ((cmd & 0x0F) === 0x00) onFrame(Uint8Array.from(buf.slice(1)));
+        }
+        buf = []; inFrame = true; esc = false;
+        continue;
+      }
+      if (!inFrame) continue;
+      if (esc) { buf.push(b === TFEND ? FEND : b === TFESC ? FESC : b); esc = false; }
+      else if (b === FESC) esc = true;
+      else buf.push(b);
+    }
+  };
+}
+
+function decodeAddr(bytes, off) {
+  let call = '';
+  for (let i = 0; i < 6; i++) { const c = bytes[off + i] >> 1; if (c !== 0x20) call += String.fromCharCode(c); }
+  const ssidByte = bytes[off + 6];
+  const ssid = (ssidByte >> 1) & 0x0F;
+  return { call: ssid ? `${call}-${ssid}` : call, hbit: (ssidByte & 0x80) !== 0, last: (ssidByte & 0x01) !== 0 };
+}
+
+// AX.25 UI frame -> TNC2 text ("SRC>DST,DIGI*,...:info"). Returns null if malformed.
+function ax25ToTnc2(f) {
+  if (f.length < 16) return null;
+  const dst = decodeAddr(f, 0), src = decodeAddr(f, 7);
+  let off = 14, last = src.last; const digis = [];
+  while (!last) {
+    if (off + 7 > f.length) return null;
+    const d = decodeAddr(f, off); digis.push(d); last = d.last; off += 7;
+    if (digis.length > 8) return null;
+  }
+  // mark only the last repeated digi with '*' (TNC2 convention)
+  let lastH = -1; digis.forEach((d, i) => { if (d.hbit) lastH = i; });
+  const path = digis.map((d, i) => d.call + (i === lastH ? '*' : ''));
+  off += 2; // control + PID
+  if (off > f.length) return null;
+  let info = ''; for (let i = off; i < f.length; i++) info += String.fromCharCode(f[i]);
+  return `${src.call}>${[dst.call, ...path].join(',')}:${info}`;
+}
+
+function parseTnc2(line) {
+  const m = /^([^>]+)>([^:]+):(.*)$/s.exec(line);
+  if (!m) return null;
+  const pathParts = m[2].split(',');
+  return { src: m[1].toUpperCase(), dst: pathParts[0], path: pathParts.slice(1), info: m[3], raw: line };
+}
+
+// RXT v1 trailer: "{xxxx}" / 8 / 12 chars in '!'..'z' at the very end of the info field.
+function extractRxt(info) {
+  const m = /\{([!-z]{4}|[!-z]{8}|[!-z]{12})\}$/.exec(info);
+  if (!m) return null;
+  const raw = m[1], hops = [];
+  for (let i = 0; i < raw.length; i += 4) {
+    const x = [0, 1, 2, 3].map(k => raw.charCodeAt(i + k) - 33);
+    const u = (x[2] - 45) / 45;
+    hops.push({ rssi_dbm: x[0] - 130, snr_db: x[1] * 0.25 - 9, freq_err_hz: Math.trunc(u * Math.abs(u) * 2500) });
+  }
+  return { raw, hops };
+}
+
+// Generic aliases are not station callsigns.
+function isAlias(call) { return /^(WIDE|TRACE|RELAY|ECHO|GATE|TEMP)\d?(-\d+)?$/i.test(call.replace('*', '')); }
+
+// Who repeated it: real callsigns in the path that have been used (everything up to the starred hop).
+function repeaters(path) {
+  const star = path.findIndex(p => p.endsWith('*'));
+  if (star < 0) return [];
+  return path.slice(0, star + 1).map(p => p.replace('*', '')).filter(c => !isAlias(c));
+}
+
+function classify(pkt, myCall) {
+  if (!pkt) return 'bad';
+  if (pkt.src !== myCall) return 'rx';
+  return pkt.path.some(p => p.endsWith('*')) ? 'echo' : 'tx';
+}
+
+// Strip RXT trailer so an echo can be matched to the beacon we sent.
+function stripRxt(info) { return info.replace(/\{([!-z]{4}|[!-z]{8}|[!-z]{12})\}$/, ''); }
+
+if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt };
+</script>
+
+<script>
+// ---------- App ----------
+const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
+const NUS_SVC  = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const ECHO_WINDOW_MS = 45000;
+const STORE_KEY = 'lora-wardrive-session-v1';
+
+const $ = id => document.getElementById(id);
+
+// ---------- bug report link (mailto, filled in with version and device) ----------
+const APP_VERSION = 'test build 2026-12-19';
+function bugMailto(model) {
+  const nav = navigator, uad = nav.userAgentData;
+  const lines = [
+    'What I was doing:',
+    '',
+    'What happened:',
+    '',
+    '---- details (please leave) ----',
+    'App: LoRaAPRSWarDriver ' + APP_VERSION,
+    'Browser: ' + (uad && uad.brands ? uad.brands.map(b => b.brand + ' ' + b.version).join(', ') : nav.userAgent),
+    'Device: ' + [uad && uad.platform, model].filter(Boolean).join(' ') + (uad ? '' : nav.platform || ''),
+    'User agent: ' + nav.userAgent,
+  ];
+  return 'mailto:wardriver@loraaprs.io?subject=' + encodeURIComponent('Wardriver feedback') +
+         '&body=' + encodeURIComponent(lines.join('\n'));
+}
+try {
+  const bl = document.getElementById('bugLink');
+  bl.href = bugMailto('');
+  if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(['model']).then(v => { bl.href = bugMailto(v.model || ''); }).catch(() => {});
+  }
+} catch (e) { /* the static mailto link still works */ }
+let device = null, notifyChar = null, mode = null, wakeLock = null, userDisconnect = false;
+let lastFix = null;
+let session = load() || { started: new Date().toISOString(), tracker: null, events: [] };
+
+function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)); } catch { return null; } }
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(session)); } catch {} }
+try { const c = localStorage.getItem('lora-wardrive-call'); if (c) $('call').value = c; } catch {}
+
+function setStatus(id, label, cls, text) { $(id).innerHTML = `${label}: <span class="${cls}">${text}</span>`; }
+const myCall = () => $('call').value.trim().toUpperCase();
+
+// ----- GPS -----
+if ('geolocation' in navigator) {
+  navigator.geolocation.watchPosition(p => {
+    lastFix = { lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6), acc: Math.round(p.coords.accuracy), spd: p.coords.speed, t: p.timestamp };
+    setStatus('gpsStatus', 'GPS', 'ok', `${lastFix.lat}, ${lastFix.lon} (±${lastFix.acc} m)`);
+  }, e => setStatus('gpsStatus', 'GPS', 'bad', e.message), { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+} else setStatus('gpsStatus', 'GPS', 'bad', 'not available');
+
+// ----- Screen wake lock -----
+async function holdWake() {
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    setStatus('wakeStatus', 'Screen lock', 'ok', 'screen will stay on');
+    wakeLock.addEventListener('release', () => setStatus('wakeStatus', 'Screen lock', 'warn', 'released'));
+  } catch (e) { setStatus('wakeStatus', 'Screen lock', 'bad', 'not available — keep the screen on manually'); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && device) holdWake(); });
+
+// ----- Alert beep on disconnect -----
+function beep(times = 3) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < times; i++) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      const t = ctx.currentTime + i * 0.3; g.gain.setValueAtTime(0.3, t); g.gain.setValueAtTime(0, t + 0.18);
+      o.start(t); o.stop(t + 0.2);
+    }
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+}
+
+// ----- Packet handling -----
+let textBuf = '';
+const kissFeed = makeKissParser(frame => handleTnc2(ax25ToTnc2(frame)));
+
+function onNotify(ev) {
+  const bytes = new Uint8Array(ev.target.value.buffer);
+  if (mode === 'kiss') kissFeed(bytes);
+  else {
+    textBuf += new TextDecoder().decode(bytes);
+    let i; while ((i = textBuf.indexOf('\n')) >= 0) { const line = textBuf.slice(0, i).trim(); textBuf = textBuf.slice(i + 1); if (line) handleTnc2(line); }
+  }
+}
+
+function handleTnc2(line) {
+  if (!line) return;
+  const pkt = parseTnc2(line);
+  const kind = classify(pkt, myCall());
+  const ev = { t: Date.now(), kind, raw: line, fix: lastFix ? { ...lastFix } : null };
+  if (pkt && kind === 'echo') {
+    ev.by = repeaters(pkt.path);
+    const rxt = extractRxt(pkt.info);
+    if (rxt) ev.rxt = rxt;
+    const body = stripRxt(pkt.info);
+    // match to the most recent unmatched-or-matched beacon with the same info inside the window
+    const tx = [...session.events].reverse().find(e => e.kind === 'tx' && ev.t - e.t <= ECHO_WINDOW_MS && e.body === body);
+    if (tx) { tx.heard = true; tx.echoes = (tx.echoes || []).concat([{ by: ev.by, rxt: ev.rxt || null, dt: ev.t - tx.t }]); ev.matched = tx.t; }
+  }
+  if (pkt && kind === 'tx') ev.body = pkt.info;
+  session.events.push(ev);
+  session.tracker = myCall();
+  save(); render();
+}
+
+// expire beacons with no echo
+setInterval(() => {
+  let changed = false;
+  for (const e of session.events) if (e.kind === 'tx' && e.heard === undefined && Date.now() - e.t > ECHO_WINDOW_MS) { e.heard = false; changed = true; }
+  if (changed) { save(); render(); }
+}, 3000);
+
+// ----- Rendering -----
+function fmtTime(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function render() {
+  const ev = session.events;
+  $('sTx').textContent = ev.filter(e => e.kind === 'tx').length;
+  $('sHeard').textContent = ev.filter(e => e.kind === 'tx' && e.heard).length;
+  $('sRxt').textContent = ev.filter(e => e.kind === 'echo' && e.rxt).length;
+  $('sRx').textContent = ev.filter(e => e.kind === 'rx').length;
+  const items = ev.slice(-150).reverse().map(e => {
+    const where = e.fix ? `${e.fix.lat}, ${e.fix.lon}` : 'no GPS';
+    let title = '', cls = e.kind;
+    if (e.kind === 'tx') {
+      cls += e.heard === true ? ' heard' : e.heard === false ? ' missed' : '';
+      title = e.heard === true ? `Beacon — echoed by ${esc((e.echoes || []).flatMap(x => x.by).join(', ') || 'digi')}`
+            : e.heard === false ? 'Beacon — no RF echo' : 'Beacon — waiting for echo…';
+    } else if (e.kind === 'echo') {
+      title = `Echo via ${esc((e.by || []).join(', ') || 'unknown')}`;
+      if (e.rxt) title += ` — ${e.rxt.hops.map(h => `${h.rssi_dbm} dBm / ${h.snr_db} dB`).join(' → ')}`;
+      if (e.matched) title += ` (+${Math.round((e.t - e.matched) / 1000)} s)`;
+    } else if (e.kind === 'rx') {
+      title = `Heard ${esc(e.raw.split('>')[0])}`;
+    } else title = 'Unparsed frame';
+    return `<li class="${cls}"><div>${title}</div><div class="meta">${fmtTime(e.t)} · ${where}</div><div class="raw">${esc(e.raw)}</div></li>`;
+  });
+  $('log').innerHTML = items.join('');
+}
+
+// ----- BLE -----
+async function connect() {
+  if (!navigator.bluetooth) { alert('Web Bluetooth not available. Use Chrome on Android, over https.'); return; }
+  try { localStorage.setItem('lora-wardrive-call', myCall()); } catch {}
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [KISS_SVC] }, { services: [NUS_SVC] }],
+      optionalServices: [KISS_SVC, NUS_SVC]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    await openGatt();
+    holdWake();
+  } catch (e) { setStatus('bleStatus', 'Bluetooth', 'bad', e.message); }
+}
+
+async function openGatt() {
+  setStatus('bleStatus', 'Bluetooth', 'warn', `connecting to ${esc(device.name || 'device')}…`);
+  const server = await device.gatt.connect();
+  let svc = null;
+  try { svc = await server.getPrimaryService(KISS_SVC); mode = 'kiss'; }
+  catch { svc = await server.getPrimaryService(NUS_SVC); mode = 'text'; }
+  const chars = await svc.getCharacteristics();
+  notifyChar = chars.find(c => c.properties.notify);
+  if (!notifyChar) throw new Error('no notify characteristic found');
+  await notifyChar.startNotifications();
+  notifyChar.addEventListener('characteristicvaluechanged', onNotify);
+  setStatus('bleStatus', 'Bluetooth', 'ok', `connected to ${esc(device.name || 'tracker')} (${mode === 'kiss' ? 'KISS' : 'TNC2 text'})`);
+  $('connect').disabled = true; $('disconnect').disabled = false;
+}
+
+async function onDisconnected() {
+  $('connect').disabled = false; $('disconnect').disabled = true;
+  if (userDisconnect) { userDisconnect = false; setStatus('bleStatus', 'Bluetooth', 'warn', 'disconnected'); return; }
+  beep();
+  setStatus('bleStatus', 'Bluetooth', 'bad', 'LOST — reconnecting…');
+  for (let i = 0; i < 10 && device && !device.gatt.connected; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    try { await openGatt(); return; } catch {}
+  }
+  setStatus('bleStatus', 'Bluetooth', 'bad', 'lost — tap Connect');
+}
+
+$('connect').onclick = connect;
+$('disconnect').onclick = () => { userDisconnect = true; if (device && device.gatt.connected) device.gatt.disconnect(); };
+$('export').onclick = () => {
+  const blob = new Blob([JSON.stringify(session, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `wardrive-${(session.tracker || myCall()).replace(/[^A-Z0-9-]/g, '')}-${session.started.slice(0, 16).replace(/[:T]/g, '')}.json`;
+  a.click();
+};
+$('clear').onclick = () => { if (confirm('Clear this session log?')) { session = { started: new Date().toISOString(), tracker: myCall(), events: [] }; save(); render(); } };
+render();
+</script>
+</body>
+</html>

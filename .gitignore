@@ -1,0 +1,8 @@
+node_modules/
+*.log
+.env
+*.sqlite
+*.db
+config.local.*
+__pycache__/
+.DS_Store
