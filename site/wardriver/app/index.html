@@ -573,7 +573,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20b';
+const APP_VERSION = 'beta 2026-12-20c';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
@@ -1257,14 +1257,15 @@ async function loadLeaderboard() {
     const y = d.you;
     html += `<h3>Explorer <small>map squares heard</small></h3>${lbTable(d.explorer, r => num(r.value), me)}`
       + `<h3>Longest direct hit <small>farthest an iGate heard you directly, at least twice</small></h3>${lbTable(d.reach, r => kmFmt(r.value) + (r.reach_igate ? ' · ' + r.reach_igate : ''), me)}`
-      + `<h3>iGates reached <small>different iGates that heard you</small></h3>${lbTable(d.igates, r => num(r.value), me)}`;
+      + `<h3>iGates reached <small>different iGates that heard you</small></h3>${lbTable(d.igates, r => num(r.value), me)}`
+      + (d.air ? `<h3>Balloons and aircraft <small>longest direct hit, from stations reporting over 16,000 ft</small></h3>${lbTable(d.air, r => kmFmt(r.value) + (r.reach_igate ? ' · ' + r.reach_igate : '') + (r.alt_ft ? ' · ' + num(r.alt_ft) + ' ft' : ''), me).replace('Nobody ranked yet.', 'No balloons or aircraft heard directly yet.')}` : '');
     if (me) {
       const part = (k, label, f) => y && y[k] ? `${label}: #${y[k].rank} of ${y[k].of} (${f(y[k].value)})` : null;
       const mine = [part('explorer', 'Explorer', num), part('reach', 'Longest hit', kmFmt), part('igates', 'iGates', num)].filter(Boolean);
       html += `<div class="note" style="margin-top:10px"><b style="color:var(--text)">${esc(me)}</b> ${mine.length ? mine.join(' · ') : 'is not ranked yet. Drive a route and let an iGate hear you in at least 2 map squares.'}</div>`;
     }
     const young = d.history_days < d.days ? ` The server only has ${d.history_days} day${d.history_days === 1 ? '' : 's'} of history so far, so this board is shorter than ${d.days} days.` : '';
-    html += `<div class="note" style="margin-top:10px">Counts only beacons that an iGate heard on RF and put on the internet, so a station driving where no iGate hears it scores nothing. Stations that stay put are left out. Callsigns are not verified, so this is for fun. ${num(d.stations)} stations ranked.${young} Updated ${esc(new Date(d.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.</div>`;
+    html += `<div class="note" style="margin-top:10px">Counts only beacons that an iGate heard on RF and put on the internet, so a station driving where no iGate hears it scores nothing. Stations that stay put are left out. Anything that reports over 16,000 ft is a balloon or aircraft and only appears in its own board. Callsigns are not verified, so this is for fun. ${num(d.stations)} stations ranked.${young} Updated ${esc(new Date(d.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.</div>`;
   }
   box.innerHTML = html + '</div></div>';
   for (const b of box.querySelectorAll('[data-lbd]')) b.onclick = () => { lbDays = +b.dataset.lbd; loadLeaderboard(); };

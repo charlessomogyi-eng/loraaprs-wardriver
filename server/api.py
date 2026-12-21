@@ -46,6 +46,7 @@ BOARD_TTL = {7: 1800, 30: 10800}     # seconds between background refreshes
 BOARD_TOP = 20
 MIN_SQUARES = 2                      # a station needs this many map squares to be ranked
 AIRBORNE_FT = 16000                 # a station that ever reports more than this altitude is a balloon or aircraft, not a drive
+MAX_AIR_REACH_KM = 900              # balloons see much farther: about 480 km to the horizon from 44,000 ft
 MAX_REACH_KM = 200                   # a longer "direct" hit is ignored as a likely error
 _board_cache, _board_lock = {}, threading.Lock()
 _usage_lock = threading.Lock()
@@ -271,6 +272,15 @@ def _board_view(acc):
             "igates": _rank(rows, "igates", 2)}
 
 
+def _air_view(acc):
+    """Balloons and aircraft: farthest direct hit only. Same rule as for cars: one iGate, heard directly twice."""
+    rows = []
+    for c, a in acc.items():
+        best = max(((h[1], ig) for ig, h in a["hits"].items() if len(h) >= 2), default=(0.0, None))
+        rows.append({"call": c, "reach_km": round(best[0], 1), "reach_igate": best[1], "alt_ft": a["alt"]})
+    return _rank(rows, "reach_km", 0.1)
+
+
 ALT_RE = re.compile(r"/A=(-?\d{6})")      # altitude in feet, as in /A=044446
 
 
@@ -278,12 +288,13 @@ def compute_board(days):
     """Over the last `days`, for stations that moved: map squares heard, farthest direct hit, iGates reached.
 
     Only packets an iGate heard on RF (and so put on APRS-IS with a position) can be counted. Stations that never
-    moved more than about 500 m are left out, which removes iGates and fixed stations, and so are stations that
-    reported an altitude above AIRBORNE_FT, which removes balloons and aircraft."""
+    moved more than about 500 m are left out, which removes iGates and fixed stations. Stations that reported an
+    altitude above AIRBORNE_FT are balloons or aircraft: they get their own board (farthest direct hit)."""
     now = datetime.now(timezone.utc)
     start = iso(now - timedelta(days=days))
     t0 = time.time()
     all_acc, grid_acc = {}, defaultdict(dict)
+    air_all, air_grid = {}, defaultdict(dict)
     igpos = {}
 
     def ig_position(call):
@@ -301,6 +312,15 @@ def compute_board(days):
             h = a["hits"].setdefault(ig, [])          # the two longest direct hits per iGate
             h.append(dist); h.sort(reverse=True); del h[2:]
 
+    def add_air(acc, src, ig, dist, alt):
+        a = acc.get(src)
+        if a is None:
+            a = acc[src] = {"hits": {}, "alt": 0}
+        a["alt"] = max(a["alt"], alt)
+        if dist is not None:
+            h = a["hits"].setdefault(ig, [])
+            h.append(dist); h.sort(reverse=True); del h[2:]
+
     with db() as c:
         oldest = c.execute("SELECT MIN(rx_utc) FROM packets").fetchone()[0]
         movers = [r[0] for r in c.execute(
@@ -310,8 +330,9 @@ def compute_board(days):
             rows = c.execute(
                 "SELECT path, igate, lat, lon, info FROM packets WHERE src=? AND rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL",
                 (src, start)).fetchall()
-            if any((m := ALT_RE.search(r[4] or "")) and int(m.group(1)) > AIRBORNE_FT for r in rows):
-                continue                           # balloons and aircraft are not wardrivers
+            alts = [int(m.group(1)) for r in rows if (m := ALT_RE.search(r[4] or ""))]
+            alt = max(alts, default=0)
+            air = alt > AIRBORNE_FT                # a balloon or aircraft: own board, not part of the drive boards
             for path, ig, lat, lon, _info in rows:
                 if abs(lat) > 85 or abs(lon) >= 180:
                     continue
@@ -321,16 +342,23 @@ def compute_board(days):
                     pos = ig_position(ig)
                     if pos:
                         d = km_between(lat, lon, pos[0], pos[1])
-                        if d <= MAX_REACH_KM:
+                        if d <= (MAX_AIR_REACH_KM if air else MAX_REACH_KM):
                             dist = d
-                tile, g = tile16(lat, lon), grid4(lat, lon)
+                g = grid4(lat, lon)
+                if air:
+                    add_air(air_all, src, ig, dist, alt)
+                    if g:
+                        add_air(air_grid[g], src, ig, dist, alt)
+                    continue
+                tile = tile16(lat, lon)
                 add(all_acc, src, tile, ig, dist)
                 if g:
                     add(grid_acc[g], src, tile, ig, dist)
     age_days = (now - parse_time(oldest, now)).total_seconds() / 86400 if oldest else 0
     out = {"days": days, "updated": iso(now), "history_days": round(min(age_days, days), 1),
            "took_s": round(time.time() - t0, 2), "all": _board_view(all_acc),
-           "grids": {g: _board_view(a) for g, a in grid_acc.items()}}
+           "grids": {g: _board_view(a) for g, a in grid_acc.items()},
+           "air": _air_view(air_all), "air_grids": {g: _air_view(a) for g, a in air_grid.items()}}
     return out
 
 
@@ -388,7 +416,10 @@ def leaderboard(q):
                 if r["call"] == call:
                     you[key] = {"rank": i, "of": len(view[key]), "value": r[field]}
                     break
-    return 200, {"ready": True, "days": days, "scope": grid or "all", "updated": data["updated"],
+    air_rows = data["air_grids"].get(grid, []) if grid else data["air"]
+    air = [{"rank": i, "call": r["call"], "value": r["reach_km"], "reach_igate": r["reach_igate"], "alt_ft": r["alt_ft"]}
+           for i, r in enumerate(air_rows[:BOARD_TOP], 1)]
+    return 200, {"ready": True, "days": days, "scope": grid or "all", "updated": data["updated"], "air": air,
                  "history_days": data["history_days"], "stations": view["stations"],
                  "explorer": top("explorer", "squares"), "reach": top("reach", "reach_km", "reach_igate"),
                  "igates": top("igates", "igates"), "you": you}

@@ -33,6 +33,10 @@ for k in range(5):
 # a high-altitude balloon, heard directly all along its flight: it must not be on any board
 for k in range(6):
     store(f"N0BALL-11>APLAIX,qAR,W1GATE-10:!45{25.00 + 0.6 * k:05.2f}N/100{40.00 + 0.6 * k:05.2f}W>090/083/A=044446", 800 - k * 10)
+# a second balloon about 500 km north of W1GATE-10, and one about 1000 km away (too far to believe)
+for k in range(2):
+    store(f"N0FAR-11>APLAIX,qAR,W1GATE-10:!4954.00N/1003{k}.00W>090/083/A=051000", 700 - k * 10)
+    store(f"N0BAD-11>APLAIX,qAR,W1GATE-10:!5500.00N/1003{k}.00W>090/083/A=051000", 600 - k * 10)
 # a fixed station beaconing from one spot, and a mover that was only on the internet
 for k in range(6):
     store(f"N0FIX-1>APLRT1,WIDE1-1,qAR,W1GATE-10:{pos(0, 28.00)}", 1000 - k * 10)
@@ -68,11 +72,16 @@ try:
     assert r["reach_igate"] == "W1GATE-10" and 6 < r["value"] < 7.5, r                                # second-longest of 7 hits, about 6.8 km
     assert [(x["call"], x["value"]) for x in b["igates"]] == [("N0MOVE-9", 2), ("N0SOLO-9", 2)], b["igates"]
     assert b["you"]["explorer"] == {"rank": 1, "of": 3, "value": 8} and b["you"]["igates"]["rank"] == 1, b["you"]
+    air = {r["call"]: r for r in b["air"]}                                                            # balloons: own board
+    assert list(air) == ["N0FAR-11", "N0BALL-11"], b["air"]
+    assert 480 < air["N0FAR-11"]["value"] < 520 and air["N0FAR-11"]["reach_igate"] == "W1GATE-10" and air["N0FAR-11"]["alt_ft"] == 51000, air
+    assert air["N0BALL-11"]["alt_ft"] == 44446 and 10 < air["N0BALL-11"]["value"] < 25, air
+    assert "N0BAD-11" not in air and "N0BALL-11" not in ex and "N0FAR-11" not in ex                  # 1000 km is ignored; balloons are not on the drive boards
     assert b["stations"] == 3 and 0 < b["history_days"] <= 7
     c, g = get("/v1/leaderboard?days=7&grid=dn95")
     assert c == 200 and g["scope"] == "DN95" and g["explorer"][0]["call"] == "N0MOVE-9", g
     c, g = get("/v1/leaderboard?days=7&grid=FN30")
-    assert c == 200 and g["explorer"] == [] and g["stations"] == 0, g
+    assert c == 200 and g["explorer"] == [] and g["stations"] == 0 and g["air"] == [], g
     assert get("/v1/leaderboard?days=5")[0] == 400 and get("/v1/leaderboard?grid=ZZ99")[0] == 400 and get("/v1/leaderboard?call=bad%20call")[0] == 400
     c, b30 = get("/v1/leaderboard?days=30")
     assert c == 200 and (b30.get("ready") is False or b30["explorer"][0]["call"] == "N0MOVE-9"), b30
