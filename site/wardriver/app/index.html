@@ -652,7 +652,7 @@ if (typeof module !== 'undefined') module.exports = { buildDemoSession, evLoc, m
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21e';
+const APP_VERSION = 'beta 2026-12-21f';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -984,6 +984,7 @@ function showDemo() {
   showHowto(false); hideStartCard();
   try { localStorage.setItem(HOWTO_KEY, '1'); } catch (e) {}
   openView(buildDemoSession(), 'Demo drive (made-up sample data)');
+  $('bPlay').click();                                           // start playing at once, so nobody has to find the Play button
 }
 $('bStartDemo').onclick = showDemo; $('bHowtoDemo').onclick = showDemo; $('bOpenDemo').onclick = showDemo; $('lnkDemo').onclick = ev => { ev.preventDefault(); showDemo(); };
 function stopPlay() { if (playTimer) clearInterval(playTimer); playTimer = null; $('bPlay').textContent = 'Play'; }
