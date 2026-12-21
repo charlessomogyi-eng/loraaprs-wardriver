@@ -43,7 +43,16 @@ for k in range(6):
     store(f"N0NET-9>APLRT1,TCPIP*,qAC,T2TEST:{pos(k, 29.00)}", 900 - k * 10)
 db.commit()
 
-env = dict(os.environ, WARDRIVER_DB=dbp, API_PORT="8798")
+# a mover that never used the app: heard, moving, but not ranked
+for k in range(6):
+    store(f"N0STRG-9>APLRT1,WIDE1-1,qAR,W1GATE-10:{pos(k, 27.00)}", 1200 - k * 10)
+db.commit()
+import sqlite3                                   # the usage log: only these callsigns are ranked
+ud = sqlite3.connect(os.path.join(d, "usage.db"))
+ud.execute("CREATE TABLE usage (call TEXT PRIMARY KEY, first_seen TEXT, last_seen TEXT, requests INTEGER)")
+ud.executemany("INSERT INTO usage VALUES (?, 'x', 'x', 1)", [("N0MOVE-9",), ("N0DIGI-9",), ("N0SOLO-9",), ("N0FIX-1",)])
+ud.commit(); ud.close()
+env = dict(os.environ, WARDRIVER_DB=dbp, USAGE_DB=os.path.join(d, "usage.db"), API_PORT="8798")
 p = subprocess.Popen([sys.executable, os.path.join(HERE, "api.py")], env=env, stdout=subprocess.DEVNULL)
 
 
@@ -65,19 +74,23 @@ try:
     ex = {r["call"]: r for r in b["explorer"]}
     assert b["explorer"][0]["call"] == "N0MOVE-9" and ex["N0MOVE-9"]["value"] == 8, b["explorer"]   # 8 distinct squares
     assert ex["N0DIGI-9"]["value"] == 5 and ex["N0SOLO-9"]["value"] == 2, b["explorer"]
+    assert ex["N0STRG-9"]["value"] == 6, b["explorer"]                                              # everyone's board has the non-app mover
+    ap = {r["call"]: r for r in b["app"]["explorer"]}
+    assert list(ap) == ["N0MOVE-9", "N0DIGI-9", "N0SOLO-9"] and "N0STRG-9" not in ap and b["app"]["stations"] == 3, b["app"]
+    assert [r["call"] for r in b["app"]["reach"]] == ["N0MOVE-9"] and b["app"]["you"]["explorer"]["rank"] == 1, b["app"]
     for gone in ("N0FIX-1", "N0NET-9", "W1GATE-10", "W2GATE-10"):
         assert gone not in ex, (gone, b["explorer"])                                                  # fixed, internet-only, iGates
-    assert [r["call"] for r in b["reach"]] == ["N0MOVE-9"], b["reach"]                               # digipeated and single-hit stations have no reach
-    r = b["reach"][0]
+    assert [r["call"] for r in b["reach"]] == ["N0STRG-9", "N0MOVE-9"], b["reach"]                   # digipeated and single-hit stations have no reach
+    r = b["reach"][1]
     assert r["reach_igate"] == "W1GATE-10" and 6 < r["value"] < 7.5, r                                # second-longest of 7 hits, about 6.8 km
-    assert [(x["call"], x["value"]) for x in b["igates"]] == [("N0MOVE-9", 2), ("N0SOLO-9", 2)], b["igates"]
-    assert b["you"]["explorer"] == {"rank": 1, "of": 3, "value": 8} and b["you"]["igates"]["rank"] == 1, b["you"]
+    assert [(x["call"], x["value"]) for x in b["igates"]][:2] == [("N0MOVE-9", 2), ("N0SOLO-9", 2)], b["igates"]
+    assert b["you"]["explorer"] == {"rank": 1, "of": 4, "value": 8} and b["you"]["igates"]["rank"] == 1, b["you"]
     air = {r["call"]: r for r in b["air"]}                                                            # balloons: own board
     assert list(air) == ["N0FAR-11", "N0BALL-11"], b["air"]
     assert 480 < air["N0FAR-11"]["value"] < 520 and air["N0FAR-11"]["reach_igate"] == "W1GATE-10" and air["N0FAR-11"]["alt_ft"] == 51000, air
     assert air["N0BALL-11"]["alt_ft"] == 44446 and 10 < air["N0BALL-11"]["value"] < 25, air
     assert "N0BAD-11" not in air and "N0BALL-11" not in ex and "N0FAR-11" not in ex                  # 1000 km is ignored; balloons are not on the drive boards
-    assert b["stations"] == 3 and 0 < b["history_days"] <= 7
+    assert b["stations"] == 4 and 0 < b["history_days"] <= 7
     c, g = get("/v1/leaderboard?days=7&grid=dn95")
     assert c == 200 and g["scope"] == "DN95" and g["explorer"][0]["call"] == "N0MOVE-9", g
     c, g = get("/v1/leaderboard?days=7&grid=FN30")

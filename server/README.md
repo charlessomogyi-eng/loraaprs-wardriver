@@ -101,7 +101,8 @@ the phone sends only the grid, never its position.
 ## Leaderboard
 
 `GET /v1/leaderboard?days=7|30&grid=FN20&call=N0CALL-8` ranks stations that moved, from the packets the
-listener already stores: map squares heard (the same zoom-16 squares the phone page colors), farthest
+listener already stores, as one list for all stations and a separate `app` list that ranks only callsigns that
+have used the phone app (the usage log; their recent drives count retroactively, up to the 30 days kept): map squares heard (the same zoom-16 squares the phone page colors), farthest
 direct hit from an iGate (no digipeater in between; the same iGate must have heard the station at least
 twice, the second-longest counts, and anything over 200 km is ignored as an error), and iGates reached. Stations that report an altitude above 16,000 ft (balloons, aircraft) are kept off those boards and get their own, in the `air` list: farthest direct hit (up to 900 km) and the highest altitude reported. Only packets
 an iGate heard on RF are counted, and fixed stations are left out. `grid` limits it to one grid square;

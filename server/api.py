@@ -118,6 +118,15 @@ def record_usage(call):
         print("usage log failed:", e, flush=True)
 
 
+def app_calls():
+    """Callsigns that have used the phone app (from the usage log). Only these are ranked on the drive boards."""
+    try:
+        with contextlib.closing(sqlite3.connect("file:" + USAGE_DB + "?mode=ro", uri=True, timeout=5)) as u:
+            return {r[0] for r in u.execute("SELECT call FROM usage")}
+    except sqlite3.Error:
+        return set()                                # no usage log yet: nobody is ranked yet
+
+
 def grid4(lat, lon):
     """Maidenhead locator, 4 characters (about 1 x 2 degrees)."""
     if lat is None or lon is None or not (-90 <= lat < 90 and -180 <= lon < 180):
@@ -287,14 +296,17 @@ ALT_RE = re.compile(r"/A=(-?\d{6})")      # altitude in feet, as in /A=044446
 def compute_board(days):
     """Over the last `days`, for stations that moved: map squares heard, farthest direct hit, iGates reached.
 
-    Only packets an iGate heard on RF (and so put on APRS-IS with a position) can be counted. Stations that never
-    moved more than about 500 m are left out, which removes iGates and fixed stations. Stations that reported an
+    Only packets an iGate heard on RF (and so put on APRS-IS with a position) can be counted. Stations that never moved more
+    than about 500 m are left out, which removes iGates and fixed stations. The app users' board (callsigns in the
+    usage log) uses the same numbers but ranks only people who have used the phone app. Stations that reported an
     altitude above AIRBORNE_FT are balloons or aircraft: they get their own board (farthest direct hit)."""
     now = datetime.now(timezone.utc)
     start = iso(now - timedelta(days=days))
     t0 = time.time()
     all_acc, grid_acc = {}, defaultdict(dict)
     air_all, air_grid = {}, defaultdict(dict)
+    apps = app_calls()                                 # callsigns that have used the phone app
+    app_acc, app_grid = {}, defaultdict(dict)
     igpos = {}
 
     def ig_position(call):
@@ -354,10 +366,15 @@ def compute_board(days):
                 add(all_acc, src, tile, ig, dist)
                 if g:
                     add(grid_acc[g], src, tile, ig, dist)
+                if src in apps:                    # the same numbers again, for the app users' own board
+                    add(app_acc, src, tile, ig, dist)
+                    if g:
+                        add(app_grid[g], src, tile, ig, dist)
     age_days = (now - parse_time(oldest, now)).total_seconds() / 86400 if oldest else 0
     out = {"days": days, "updated": iso(now), "history_days": round(min(age_days, days), 1),
            "took_s": round(time.time() - t0, 2), "all": _board_view(all_acc),
            "grids": {g: _board_view(a) for g, a in grid_acc.items()},
+           "app": _board_view(app_acc), "app_grids": {g: _board_view(a) for g, a in app_grid.items()},
            "air": _air_view(air_all), "air_grids": {g: _air_view(a) for g, a in air_grid.items()}}
     return out
 
@@ -381,6 +398,28 @@ def board_refresher():
         time.sleep(60)
 
 
+def top_of(view, key, field, extra=None):
+    rows = []
+    for i, r in enumerate(view[key][:BOARD_TOP], 1):
+        row = {"rank": i, "call": r["call"], "value": r[field]}
+        if extra and r.get(extra): row[extra] = r[extra]
+        rows.append(row)
+    return rows
+
+
+def you_in(view, call):
+    """This callsign's rank on each of the three lists, or None when no callsign was given."""
+    if not call:
+        return None
+    you = {"call": call}
+    for key, field in (("explorer", "squares"), ("reach", "reach_km"), ("igates", "igates")):
+        for i, r in enumerate(view[key], 1):
+            if r["call"] == call:
+                you[key] = {"rank": i, "of": len(view[key]), "value": r[field]}
+                break
+    return you
+
+
 def leaderboard(q):
     try:
         days = int((q.get("days", ["7"])[0] or "7"))
@@ -398,31 +437,20 @@ def leaderboard(q):
     if not hit:
         return 200, {"ready": False, "days": days}
     data = hit[1]
-    view = data["grids"].get(grid, {"stations": 0, "explorer": [], "reach": [], "igates": []}) if grid else data["all"]
-
-    def top(key, field, extra=None):
-        rows = []
-        for i, r in enumerate(view[key][:BOARD_TOP], 1):
-            row = {"rank": i, "call": r["call"], "value": r[field]}
-            if extra and r.get(extra): row[extra] = r[extra]
-            rows.append(row)
-        return rows
-
-    you = None
-    if call:
-        you = {"call": call}
-        for key, field in (("explorer", "squares"), ("reach", "reach_km"), ("igates", "igates")):
-            for i, r in enumerate(view[key], 1):
-                if r["call"] == call:
-                    you[key] = {"rank": i, "of": len(view[key]), "value": r[field]}
-                    break
+    empty = {"stations": 0, "explorer": [], "reach": [], "igates": []}
+    view = data["grids"].get(grid, empty) if grid else data["all"]
+    you = you_in(view, call)
+    aview = data["app_grids"].get(grid, empty) if grid else data["app"]
+    app_out = {"stations": aview["stations"], "explorer": top_of(aview, "explorer", "squares"),
+               "reach": top_of(aview, "reach", "reach_km", "reach_igate"), "igates": top_of(aview, "igates", "igates"),
+               "you": you_in(aview, call)}
     air_rows = data["air_grids"].get(grid, []) if grid else data["air"]
     air = [{"rank": i, "call": r["call"], "value": r["reach_km"], "reach_igate": r["reach_igate"], "alt_ft": r["alt_ft"]}
            for i, r in enumerate(air_rows[:BOARD_TOP], 1)]
-    return 200, {"ready": True, "days": days, "scope": grid or "all", "updated": data["updated"], "air": air,
+    return 200, {"ready": True, "days": days, "scope": grid or "all", "updated": data["updated"], "air": air, "app": app_out,
                  "history_days": data["history_days"], "stations": view["stations"],
-                 "explorer": top("explorer", "squares"), "reach": top("reach", "reach_km", "reach_igate"),
-                 "igates": top("igates", "igates"), "you": you}
+                 "explorer": top_of(view, "explorer", "squares"), "reach": top_of(view, "reach", "reach_km", "reach_igate"),
+                 "igates": top_of(view, "igates", "igates"), "you": you}
 
 
 class Handler(BaseHTTPRequestHandler):
