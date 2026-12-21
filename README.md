@@ -8,7 +8,8 @@ that point turns **green**. If nothing heard it, it turns **red**. Over time you
 get a real map of where LoRa APRS works in your area, and where an iGate or
 digipeater would help most.
 
-> **Status: beta.** Please report bugs, issues and concerns to wardriver@loraaprs.io.
+> **Status: beta.** Please report bugs, issues and concerns to wardriver@loraaprs.io,
+> or join the [LoRa APRS Wardriver App Discord](https://discord.gg/VEKyqNhhMf) for help and to share your drives.
 > The phone page has been tested on the bench
 > with a T-Deck Plus (F4MLV firmware): Bluetooth link, own beacons, other stations,
 > and a green beacon from a real digipeater repeat. It has not been on a real drive yet.
