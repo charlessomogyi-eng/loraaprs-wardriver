@@ -712,7 +712,7 @@ if (typeof module !== 'undefined') module.exports = { samePayload, toCsv, toGpx,
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21g';
+const APP_VERSION = 'beta 2026-12-21h';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -759,7 +759,14 @@ try { const c = localStorage.getItem(CALL_KEY); if (c) $('call').value = c; } ca
 function myCall() { const el = document.getElementById('call'); return el ? el.value.trim().toUpperCase() : ''; }
 if (!session || !Array.isArray(session.events)) session = newSession();
 if (!session.id) session.id = newId();
-function saveSession() { if (!store.set(CUR_KEY, session)) toast('Phone storage is full. Export this drive, then delete old drives in History.'); }
+// A full phone refuses every write, and a drive writes after every event: say it once in a while, not on every beacon.
+let storageWarnedAt = 0;
+function saveSession() {
+  if (store.set(CUR_KEY, session)) return;
+  if (Date.now() - storageWarnedAt > 10 * 60 * 1000) { storageWarnedAt = Date.now(); toast('Phone storage is full. Export this drive, then delete old drives in History.'); }
+}
+// Ask the browser not to clear this page's saved drives when the phone is short of space (it may say no; nothing depends on the answer).
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* not available */ }
 function saveSettings() { store.set(SET_KEY, settings); }
 
 // ---------- small UI helpers ----------
