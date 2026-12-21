@@ -108,3 +108,23 @@ twice, the second-longest counts, and anything over 200 km is ignored as an erro
 an iGate heard on RF are counted, and fixed stations are left out. `grid` limits it to one grid square;
 `call` also returns that station's rank. The 7-day board refreshes every 30 minutes and the 30-day board every
 3 hours, in the background. The database keeps 30 days, so a board is only as long as the history.
+
+## Weekly Discord post
+
+`discord_post.py` posts the 7-day leaderboard to a Discord channel through a webhook: the top five on each of the three lists, the
+app board first (shown once `APP_BOARD_MIN` people, default 3, have used the app) and then all stations. Add the channel's webhook URL
+to `/etc/loraaprs-wardriver.env` (the URL is a secret, so it lives only there):
+
+```
+DISCORD_LEADERBOARD_WEBHOOK=https://discord.com/api/webhooks/your-webhook-id/your-webhook-token
+```
+
+Look at the post without sending it, send it once, then switch on the Monday timer:
+
+```
+python3 /opt/loraaprs-wardriver/server/discord_post.py print
+sudo systemctl start loraaprs-wardriver-discord.service
+sudo systemctl enable --now loraaprs-wardriver-discord.timer
+```
+
+Test: `python3 server/test_discord.py`.

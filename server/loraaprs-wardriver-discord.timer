@@ -1,0 +1,9 @@
+[Unit]
+Description=Post the LoRa APRS Wardriver leaderboard to Discord every Monday morning
+
+[Timer]
+OnCalendar=Mon *-*-* 08:00:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target
