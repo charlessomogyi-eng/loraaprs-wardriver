@@ -29,9 +29,11 @@ try:
     assert get("/v1/heard?call=N0CALL-8&since=2020-01-01T00:00:00Z")[0] == 400   # more than 7 days
     assert get("/nope")[0] == 404
     import sqlite3
+    time.sleep(0.5)                                      # the API logs just after it replies
     u = sqlite3.connect(os.path.join(d, "usage.db"))     # only the request that came from loraaprs.io was logged
     assert u.execute("SELECT call, requests FROM usage").fetchall() == [("N0CALL-8", 1)], u.execute("SELECT * FROM usage").fetchall()
     get("/v1/heard?call=N0CALL-8", "https://loraaprs.io"); get("/v1/heard?call=K1ABC-9", "https://www.loraaprs.io"); get("/v1/heard?call=bad%20call", "https://loraaprs.io")
+    time.sleep(0.5)
     assert u.execute("SELECT call, requests FROM usage ORDER BY call").fetchall() == [("K1ABC-9", 1), ("N0CALL-8", 2)]
     assert u.execute("SELECT COUNT(*) FROM usage_days").fetchone()[0] == 2
     u.close()

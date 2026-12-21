@@ -45,7 +45,7 @@ BOARD_DAYS = (7, 30)
 BOARD_TTL = {7: 1800, 30: 10800}     # seconds between background refreshes
 BOARD_TOP = 20
 MIN_SQUARES = 2                      # a station needs this many map squares to be ranked
-MAX_REACH_KM = 300                   # a longer "direct" hit is ignored as a likely error
+MAX_REACH_KM = 200                   # a longer "direct" hit is ignored as a likely error
 _board_cache, _board_lock = {}, threading.Lock()
 _usage_lock = threading.Lock()
 
@@ -257,8 +257,13 @@ def _rank(rows, key, minimum):
 
 
 def _board_view(acc):
-    rows = [{"call": c, "squares": len(a["tiles"]), "igates": len(a["igates"]),
-             "reach_km": round(a["far"], 1), "reach_igate": a["far_ig"]} for c, a in acc.items()]
+    rows = []
+    for c, a in acc.items():
+        # One odd position (a GPS jump, a wrong iGate location) must not win: an iGate has to have heard the station
+        # directly at least twice, and the second-longest of those hits counts.
+        best = max(((h[1], ig) for ig, h in a["hits"].items() if len(h) >= 2), default=(0.0, None))
+        rows.append({"call": c, "squares": len(a["tiles"]), "igates": len(a["igates"]),
+                     "reach_km": round(best[0], 1), "reach_igate": best[1]})
     return {"stations": len(rows),
             "explorer": _rank(rows, "squares", MIN_SQUARES),
             "reach": _rank(rows, "reach_km", 0.1),
@@ -285,10 +290,11 @@ def compute_board(days):
     def add(acc, src, tile, ig, dist):
         a = acc.get(src)
         if a is None:
-            a = acc[src] = {"tiles": set(), "igates": set(), "far": 0.0, "far_ig": None}
+            a = acc[src] = {"tiles": set(), "igates": set(), "hits": {}}
         a["tiles"].add(tile); a["igates"].add(ig)
-        if dist is not None and dist > a["far"]:
-            a["far"], a["far_ig"] = dist, ig
+        if dist is not None:
+            h = a["hits"].setdefault(ig, [])          # the two longest direct hits per iGate
+            h.append(dist); h.sort(reverse=True); del h[2:]
 
     with db() as c:
         oldest = c.execute("SELECT MIN(rx_utc) FROM packets").fetchone()[0]

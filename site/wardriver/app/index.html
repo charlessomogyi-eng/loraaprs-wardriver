@@ -1256,7 +1256,7 @@ async function loadLeaderboard() {
   } else {
     const y = d.you;
     html += `<h3>Explorer <small>map squares heard</small></h3>${lbTable(d.explorer, r => num(r.value), me)}`
-      + `<h3>Longest direct hit <small>farthest from an iGate, no digipeater in between</small></h3>${lbTable(d.reach, r => kmFmt(r.value) + (r.reach_igate ? ' · ' + r.reach_igate : ''), me)}`
+      + `<h3>Longest direct hit <small>farthest an iGate heard you directly, at least twice</small></h3>${lbTable(d.reach, r => kmFmt(r.value) + (r.reach_igate ? ' · ' + r.reach_igate : ''), me)}`
       + `<h3>iGates reached <small>different iGates that heard you</small></h3>${lbTable(d.igates, r => num(r.value), me)}`;
     if (me) {
       const part = (k, label, f) => y && y[k] ? `${label}: #${y[k].rank} of ${y[k].of} (${f(y[k].value)})` : null;

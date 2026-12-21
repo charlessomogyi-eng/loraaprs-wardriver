@@ -24,6 +24,9 @@ store("W2GATE-10>APLRG1,TCPIP*,qAC,T2TEST:!4527.00N/10032.00W&", 3000)
 for k in range(7):
     store(f"N0MOVE-9>APLRT1,WIDE1-1,WIDE2-1,qAR,W1GATE-10:{pos(k)}", 2000 - k * 10)
 store(f"N0MOVE-9>APLRT1,WIDE1-1,WIDE2-1,qAR,W2GATE-10:{pos(8)}", 1900)
+# a mover heard directly just once by each of two iGates: squares and iGates count, reach does not
+store(f"N0SOLO-9>APLRT1,WIDE1-1,qAR,W1GATE-10:{pos(20, 31.00)}", 1700)
+store(f"N0SOLO-9>APLRT1,WIDE1-1,qAR,W2GATE-10:{pos(21, 31.00)}", 1690)
 # a mover whose beacons always went through a digipeater: squares count, reach does not
 for k in range(5):
     store(f"N0DIGI-9>APLRT1,K1DIG-10*,WIDE2-1,qAR,W1GATE-10:{pos(k, 26.00)}", 1500 - k * 10)
@@ -54,15 +57,15 @@ try:
     assert c == 200 and b["ready"] and b["days"] == 7 and b["scope"] == "all", b
     ex = {r["call"]: r for r in b["explorer"]}
     assert b["explorer"][0]["call"] == "N0MOVE-9" and ex["N0MOVE-9"]["value"] == 8, b["explorer"]   # 8 distinct squares
-    assert ex["N0DIGI-9"]["value"] == 5, b["explorer"]
+    assert ex["N0DIGI-9"]["value"] == 5 and ex["N0SOLO-9"]["value"] == 2, b["explorer"]
     for gone in ("N0FIX-1", "N0NET-9", "W1GATE-10", "W2GATE-10"):
         assert gone not in ex, (gone, b["explorer"])                                                  # fixed, internet-only, iGates
-    assert [r["call"] for r in b["reach"]] == ["N0MOVE-9"], b["reach"]                               # the digipeated one has no direct hit
+    assert [r["call"] for r in b["reach"]] == ["N0MOVE-9"], b["reach"]                               # digipeated and single-hit stations have no reach
     r = b["reach"][0]
-    assert r["reach_igate"] == "W1GATE-10" and 6 < r["value"] < 9, r                                  # 3.5 minutes each way, about 7 km
-    assert [(x["call"], x["value"]) for x in b["igates"]] == [("N0MOVE-9", 2)], b["igates"]
-    assert b["you"]["explorer"] == {"rank": 1, "of": 2, "value": 8} and b["you"]["igates"]["rank"] == 1, b["you"]
-    assert b["stations"] == 2 and 0 < b["history_days"] <= 7
+    assert r["reach_igate"] == "W1GATE-10" and 6 < r["value"] < 7.5, r                                # second-longest of 7 hits, about 6.8 km
+    assert [(x["call"], x["value"]) for x in b["igates"]] == [("N0MOVE-9", 2), ("N0SOLO-9", 2)], b["igates"]
+    assert b["you"]["explorer"] == {"rank": 1, "of": 3, "value": 8} and b["you"]["igates"]["rank"] == 1, b["you"]
+    assert b["stations"] == 3 and 0 < b["history_days"] <= 7
     c, g = get("/v1/leaderboard?days=7&grid=dn95")
     assert c == 200 and g["scope"] == "DN95" and g["explorer"][0]["call"] == "N0MOVE-9", g
     c, g = get("/v1/leaderboard?days=7&grid=FN30")
