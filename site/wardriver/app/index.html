@@ -142,7 +142,7 @@
   table.st td { padding:4px 2px; border-bottom:1px solid var(--line); }
   table.st td.n { text-align:right; font-family:var(--mono); color:var(--dim); white-space:nowrap; }
   table.st td.c { font-family:var(--mono); }
-  table.st tr.me td { color:var(--amber); font-weight:700; }
+  table.st tr.mine td { color:var(--amber); font-weight:700; background:#352c1b; }
   table.st td.r { width:26px; color:var(--faint); font-family:var(--mono); }
   .lb h3 { margin:12px 0 4px; font-size:14px; }
   .lb h3 small { color:var(--dim); font-weight:400; font-size:12px; }
@@ -573,7 +573,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20d';
+const APP_VERSION = 'beta 2026-12-20e';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
@@ -1235,7 +1235,7 @@ const kmFmt = km => km.toFixed(1) + ' km (' + (km * 0.621371).toFixed(1) + ' mi)
 function lbTable(rows, valueFn, me) {
   if (!rows.length) return '<div class="note">Nobody ranked yet.</div>';
   return '<table class="st">' + rows.slice(0, 10).map(r =>
-    `<tr class="${me && r.call === me ? 'me' : ''}"><td class="r">${r.rank}</td><td class="c">${esc(r.call)}</td><td class="n">${esc(valueFn(r))}</td></tr>`).join('') + '</table>';
+    `<tr class="${me && r.call === me ? 'mine' : ''}"><td class="r">${r.rank}</td><td class="c">${esc(r.call)}</td><td class="n">${esc(valueFn(r))}</td></tr>`).join('') + '</table>';
 }
 async function loadLeaderboard() {
   const box = $('lbBody');
