@@ -30,6 +30,9 @@ store(f"N0SOLO-9>APLRT1,WIDE1-1,qAR,W2GATE-10:{pos(21, 31.00)}", 1690)
 # a mover whose beacons always went through a digipeater: squares count, reach does not
 for k in range(5):
     store(f"N0DIGI-9>APLRT1,K1DIG-10*,WIDE2-1,qAR,W1GATE-10:{pos(k, 26.00)}", 1500 - k * 10)
+# a high-altitude balloon, heard directly all along its flight: it must not be on any board
+for k in range(6):
+    store(f"N0BALL-11>APLAIX,qAR,W1GATE-10:!45{25.00 + 0.6 * k:05.2f}N/100{40.00 + 0.6 * k:05.2f}W>090/083/A=044446", 800 - k * 10)
 # a fixed station beaconing from one spot, and a mover that was only on the internet
 for k in range(6):
     store(f"N0FIX-1>APLRT1,WIDE1-1,qAR,W1GATE-10:{pos(0, 28.00)}", 1000 - k * 10)

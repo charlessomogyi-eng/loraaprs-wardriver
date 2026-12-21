@@ -103,7 +103,7 @@ the phone sends only the grid, never its position.
 `GET /v1/leaderboard?days=7|30&grid=FN20&call=N0CALL-8` ranks stations that moved, from the packets the
 listener already stores: map squares heard (the same zoom-16 squares the phone page colors), farthest
 direct hit from an iGate (no digipeater in between; the same iGate must have heard the station at least
-twice, the second-longest counts, and anything over 200 km is ignored as an error), and iGates reached. Only packets
+twice, the second-longest counts, and anything over 200 km is ignored as an error), and iGates reached. Stations that report an altitude above 16,000 ft (balloons, aircraft) are left out. Only packets
 an iGate heard on RF are counted, and fixed stations are left out. `grid` limits it to one grid square;
 `call` also returns that station's rank. The 7-day board refreshes every 30 minutes and the 30-day board every
 3 hours, in the background. The database keeps 30 days, so a board is only as long as the history.

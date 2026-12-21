@@ -45,6 +45,7 @@ BOARD_DAYS = (7, 30)
 BOARD_TTL = {7: 1800, 30: 10800}     # seconds between background refreshes
 BOARD_TOP = 20
 MIN_SQUARES = 2                      # a station needs this many map squares to be ranked
+AIRBORNE_FT = 16000                 # a station that ever reports more than this altitude is a balloon or aircraft, not a drive
 MAX_REACH_KM = 200                   # a longer "direct" hit is ignored as a likely error
 _board_cache, _board_lock = {}, threading.Lock()
 _usage_lock = threading.Lock()
@@ -270,11 +271,15 @@ def _board_view(acc):
             "igates": _rank(rows, "igates", 2)}
 
 
+ALT_RE = re.compile(r"/A=(-?\d{6})")      # altitude in feet, as in /A=044446
+
+
 def compute_board(days):
     """Over the last `days`, for stations that moved: map squares heard, farthest direct hit, iGates reached.
 
     Only packets an iGate heard on RF (and so put on APRS-IS with a position) can be counted. Stations that never
-    moved more than about 500 m are left out, which removes iGates and fixed stations."""
+    moved more than about 500 m are left out, which removes iGates and fixed stations, and so are stations that
+    reported an altitude above AIRBORNE_FT, which removes balloons and aircraft."""
     now = datetime.now(timezone.utc)
     start = iso(now - timedelta(days=days))
     t0 = time.time()
@@ -302,9 +307,12 @@ def compute_board(days):
             "SELECT src FROM packets WHERE rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL "
             "GROUP BY src HAVING MAX(lat)-MIN(lat) > 0.004 OR MAX(lon)-MIN(lon) > 0.005", (start,))]
         for src in movers:
-            for path, ig, lat, lon in c.execute(
-                    "SELECT path, igate, lat, lon FROM packets WHERE src=? AND rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL",
-                    (src, start)):
+            rows = c.execute(
+                "SELECT path, igate, lat, lon, info FROM packets WHERE src=? AND rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL",
+                (src, start)).fetchall()
+            if any((m := ALT_RE.search(r[4] or "")) and int(m.group(1)) > AIRBORNE_FT for r in rows):
+                continue                           # balloons and aircraft are not wardrivers
+            for path, ig, lat, lon, _info in rows:
                 if abs(lat) > 85 or abs(lon) >= 180:
                     continue
                 dist = None
