@@ -300,12 +300,14 @@
       </div>
       <p class="note" style="margin:10px 0 0">Tracker not in the list? <button class="linkbtn" id="bConnectAll">Show all Bluetooth devices</button></p>
       <div class="status"><span class="dot" id="dotBt2"></span><span id="bleStatus">Bluetooth: not connected</span></div>
+      <div class="status"><span class="dot" id="dotLink"></span><span id="linkStatus">Tracker data: not connected</span></div>
       <div class="status"><span class="dot" id="dotGps2"></span><span id="gpsStatus">GPS: waiting</span></div>
       <div class="status"><span class="dot" id="dotWake"></span><span id="wakeStatus">Screen: not held on</span></div>
     </div>
     <h2>Before you drive</h2>
     <div class="card note">
       <b>Chrome on Android only.</b> iPhones cannot use Web Bluetooth.<br>
+      <b>Trackers.</b> Built for the LILYGO T-Deck Plus with the F4MLV firmware. A tracker on CA2RXU firmware, set to Bluetooth LE and KISS, also connects. Other Bluetooth radios, such as Meshtastic and MeshCore nodes, can appear in Chrome's list but are not LoRa APRS trackers and will not work here.<br>
       <b>Turn Bluetooth on at the tracker.</b> On some trackers (the F4MLV T-Deck build, for one) it is off after every restart.<br>
       <b>Close other apps using the tracker's Bluetooth</b> (APRS Connect, APRSdroid). Only one can connect at a time.<br>
       <b>First time:</b> Chrome asks for your location (choose Precise) and for "Nearby devices". Allow both.<br>
@@ -340,7 +342,7 @@
       <span id="ver"></span><br>
       Free and open source (MIT): <a href="https://github.com/charlessomogyi-eng/loraaprs-wardriver">source on GitHub</a>.<br>
       <a href="/wardriver/">Wardriver guide</a> · <a href="/getting-started/">Getting started</a> · <a href="/">loraaprs.io</a><br>
-      Something wrong? <a id="bugLink" href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback">Report a bug</a>, or email <span style="user-select:all">wardriver@loraaprs.io</span>.
+      Something wrong? <a id="bugLink" href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback">Report a bug</a>, <button class="linkbtn" id="bCopyDiag">copy the details</button> to paste into any message, or email <span style="user-select:all">wardriver@loraaprs.io</span>.
     </div>
     <div class="card">
       <button class="btn danger" id="bWipe">Delete all drives on this phone</button>
@@ -587,7 +589,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20m';
+const APP_VERSION = 'beta 2026-12-21a';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -621,6 +623,11 @@ let session = store.get(CUR_KEY, null);
 let drives = store.get(HIST_KEY, []);
 let view = null;            // { session, label, cutoff } when looking at a saved drive
 let device = null, notifyChar = null, mode = null, wakeLock = null, userDisconnect = false;
+// What the Bluetooth link has done so far. It feeds the Tracker data line and the bug report.
+const diag = { name: '', svc: '', all: false, err: '', bytes: 0, packets: 0, bad: 0, firstBytes: 0, lastPkt: 0, drops: 0 };
+function diagReset(all) { Object.assign(diag, { name: '', svc: '', all: !!all, err: '', bytes: 0, packets: 0, bad: 0, firstBytes: 0, lastPkt: 0, drops: 0 }); }
+function errText(e) { return ((e && e.name && e.name !== 'Error') ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)); }
+function ago(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h'; }
 let lastFix = null, follow = true, logFilter = 'all';
 
 try { const c = localStorage.getItem(CALL_KEY); if (c) $('call').value = c; } catch (e) {}
@@ -700,13 +707,15 @@ function beep(times = 3) {
 let textBuf = '';
 const kissFeed = makeKissParser(f => {
   const line = ax25ToTnc2(f);
-  if (line) handleTnc2(line); else record({ t: Date.now(), kind: 'bad', raw: '(not a valid AX.25 frame) ' + hex(f), fix: fixNow() });
+  if (line) handleTnc2(line); else { diag.bad++; record({ t: Date.now(), kind: 'bad', raw: '(not a valid AX.25 frame) ' + hex(f), fix: fixNow() }); }
 });
 function onNotify(ev) {
   const bytes = new Uint8Array(ev.target.value.buffer);
+  diag.bytes += bytes.length; if (!diag.firstBytes) diag.firstBytes = Date.now();
   if (mode === 'kiss') kissFeed(bytes);
   else {
     textBuf += new TextDecoder().decode(bytes);
+    if (textBuf.length > 4096) textBuf = textBuf.slice(-1024);   // a radio that sends no line breaks must not grow this without limit
     let i; while ((i = textBuf.indexOf('\n')) >= 0) { const line = textBuf.slice(0, i).trim(); textBuf = textBuf.slice(i + 1); if (line) handleTnc2(line); }
   }
 }
@@ -714,6 +723,7 @@ function fixNow() { return lastFix ? Object.assign({}, lastFix, { age: Date.now(
 
 function handleTnc2(line) {
   const pkt = parseTnc2(line);
+  if (pkt) { diag.packets++; diag.lastPkt = Date.now(); } else diag.bad++;
   const kind = classify(pkt, myCall());
   const ev = { t: Date.now(), kind, raw: line, fix: fixNow() };
   if (pkt) { const pos = parsePosition(pkt.info); if (pos) ev.pos = pos; }
@@ -1048,14 +1058,16 @@ async function connect(all) {
   if (!navigator.bluetooth) { toast('Web Bluetooth is not available here. Use Chrome on Android.'); return; }
   if (!myCall()) { toast('Enter your tracker\'s callsign with SSID first, for example N0CALL-9.'); $('call').focus(); return; }
   try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {}
+  diagReset(all);
   try {
     device = await navigator.bluetooth.requestDevice(all
       ? { acceptAllDevices: true, optionalServices: [KISS_SVC, NUS_SVC] }
       : { filters: [{ services: [KISS_SVC] }, { services: [NUS_SVC] }], optionalServices: [KISS_SVC, NUS_SVC] });
+    diag.name = device.name || '';
     device.addEventListener('gattserverdisconnected', onDisconnected);
     await openGatt();
     holdWake();
-  } catch (e) { setBt('bad', e.message, 'BT'); }
+  } catch (e) { diag.err = errText(e); setBt('bad', e.message, 'BT'); }
 }
 async function openGatt() {
   setBt('warn', `connecting to ${device.name || 'tracker'}…`, '…');
@@ -1068,6 +1080,7 @@ async function openGatt() {
   if (!notifyChar) throw new Error('the tracker offers no notify characteristic');
   await notifyChar.startNotifications();
   notifyChar.addEventListener('characteristicvaluechanged', onNotify);
+  diag.svc = mode === 'kiss' ? 'KISS' : 'text (Nordic UART)';
   setBt('ok', `connected to ${device.name || 'tracker'} (${mode === 'kiss' ? 'KISS' : 'text'})`, device.name || 'BT');
   $('bConnect').disabled = true; $('bDisconnect').disabled = false;
   if (!session.tracker) { session.tracker = myCall(); saveSession(); }
@@ -1076,13 +1089,27 @@ async function onDisconnected() {
   $('bConnect').disabled = false; $('bDisconnect').disabled = true;
   if (userDisconnect) { userDisconnect = false; setBt('', 'disconnected', 'BT'); return; }
   beep();
+  diag.drops++;
   setBt('bad', 'LOST, reconnecting…', 'LOST');
   for (let i = 0; i < 10 && device && !device.gatt.connected; i++) {
     await new Promise(r => setTimeout(r, 3000));
-    try { await openGatt(); return; } catch (e) {}
+    try { await openGatt(); return; } catch (e) { diag.err = errText(e); }
   }
   setBt('bad', 'lost. Tap Connect.', 'LOST');
 }
+// The Tracker data line: is anything arriving over the Bluetooth link, and can it be read as APRS?
+function linkConnected() { return !!(device && device.gatt && device.gatt.connected); }
+function updateLink() {
+  let cls = '', txt;
+  if (!linkConnected()) txt = 'not connected';
+  else if (diag.packets) {
+    txt = `last packet ${ago(Date.now() - diag.lastPkt)} ago (${diag.packets} so far${diag.bad ? ', ' + diag.bad + ' unreadable' : ''})`; cls = 'ok';
+  } else if (diag.bytes && Date.now() - diag.firstBytes > 30000) {
+    txt = 'data is arriving but no APRS packets can be read. Is this a LoRa APRS tracker?'; cls = 'warn';
+  } else txt = 'none yet (normal until the tracker sends or hears a packet)';
+  setDot(['dotLink'], cls); $('linkStatus').textContent = 'Tracker data: ' + txt;
+}
+setInterval(updateLink, 1000);
 // Reconnecting after a long gap (a stop, a store visit, another day): ask whether this is the same drive.
 function startConnect(all) {
   const last = session.events.length ? session.events[session.events.length - 1].t : 0;
@@ -1109,21 +1136,42 @@ $('bWipe').onclick = () => {
 $('ver').textContent = 'LoRa APRS Wardriver, ' + APP_VERSION;
 
 // ---------- bug report link ----------
-function bugMailto(model) {
-  const nav = navigator, uad = nav.userAgentData;
-  const lines = ['What I was doing:', '', 'What happened:', '', '---- details (please leave) ----',
+let uaModel = '';
+// The same details go into the report email and the copy button: no position, no callsign.
+function diagLines() {
+  const nav = navigator, uad = nav.userAgentData, c = counts(session.events);
+  return [
     'App: LoRa APRS Wardriver ' + APP_VERSION,
     'Browser: ' + (uad && uad.brands ? uad.brands.map(b => b.brand + ' ' + b.version).join(', ') : nav.userAgent),
-    'Device: ' + [uad && uad.platform, model].filter(Boolean).join(' ') + (uad ? '' : nav.platform || ''),
-    'User agent: ' + nav.userAgent];
+    'Device: ' + [uad && uad.platform, uaModel].filter(Boolean).join(' ') + (uad ? '' : nav.platform || ''),
+    'User agent: ' + nav.userAgent,
+    'Tracker: ' + (diag.name || 'none picked') + (diag.svc ? ', ' + diag.svc : '') + (diag.all ? ', chosen from the all-devices list' : ''),
+    'Bluetooth: ' + (linkConnected() ? 'connected' : 'not connected') + (diag.drops ? ', dropped ' + diag.drops + ' time' + (diag.drops === 1 ? '' : 's') : ''),
+    'Data from tracker: ' + diag.bytes + ' bytes, ' + diag.packets + ' packets read, ' + diag.bad + ' unreadable' + (diag.lastPkt ? ', last one ' + ago(Date.now() - diag.lastPkt) + ' ago' : ''),
+    'Last Bluetooth error: ' + (diag.err || 'none'),
+    'This drive: ' + c.tx + ' beacons, ' + c.heard + ' heard, ' + c.missed + ' not heard, ' + c.rx + ' others'];
+}
+function bugMailto() {
+  const lines = ['What I was doing:', '', 'What happened:', '', '---- details (please leave) ----'].concat(diagLines());
   return 'mailto:wardriver@loraaprs.io?subject=' + encodeURIComponent('Wardriver feedback') + '&body=' + encodeURIComponent(lines.join('\n'));
 }
+// The details change as the app runs, so the links are refreshed just before they are used.
+function refreshBugLinks() { try { const h = bugMailto(); for (const id of ['bugLink', 'bReport', 'betaBar']) { const el = $(id); if (el) el.href = h; } } catch (e) {} }
+for (const id of ['bugLink', 'bReport', 'betaBar']) { const el = $(id); if (el) el.addEventListener('click', refreshBugLinks); }
 try {
-  const setAll = h => { for (const id of ['bugLink', 'bReport', 'betaBar']) { const el = $(id); if (el) el.href = h; } };
-  setAll(bugMailto(''));
+  refreshBugLinks();
   if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
-    navigator.userAgentData.getHighEntropyValues(['model']).then(v => { setAll(bugMailto(v.model || '')); }).catch(() => {});
+    navigator.userAgentData.getHighEntropyValues(['model']).then(v => { uaModel = v.model || ''; refreshBugLinks(); }).catch(() => {});
 } catch (e) {}
+$('bCopyDiag').onclick = async () => {
+  const b = $('bCopyDiag'), old = b.textContent, txt = ['LoRa APRS Wardriver details'].concat(diagLines()).join('\n');
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; }
+  catch (e) {
+    try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (e2) {}
+  }
+  b.textContent = ok ? 'copied' : 'could not copy'; setTimeout(() => { b.textContent = old; }, 2000);
+};
 
 // ---------- how-to sheet ----------
 function showHowto(on) { $('howto').classList.toggle('on', on); }
