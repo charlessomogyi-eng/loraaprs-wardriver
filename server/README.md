@@ -137,3 +137,33 @@ webhook (for example because it was deleted). The webhook check only reads the w
 written into a report.
 
 Test: `python3 server/test_discord.py`.
+
+## App-health and infrastructure-alerts in Discord
+
+Two more settings in `/etc/loraaprs-wardriver.env` (webhook URLs are secrets: they live only in that file, never in the repo):
+
+```
+DISCORD_STATUS_WEBHOOK=https://discord.com/api/webhooks/your-webhook-id/your-webhook-token
+DISCORD_ALERTS_WEBHOOK=https://discord.com/api/webhooks/your-webhook-id/your-webhook-token
+```
+
+Both are optional and both are used by the 5-minute check (`monitor.py check`), which remembers where it is in
+`/var/lib/loraaprs-wardriver/status-state.json`.
+
+- `DISCORD_STATUS_WEBHOOK` is the public app-health channel. Every post is sent as a silent message (the channel turns bold, nobody is
+  notified, nobody is mentioned):
+  - "All is well" every 3 hours while the app is healthy (the first one goes out at the first check).
+  - If the app is down for 2 checks in a row (5 to 10 minutes, so a restart is not announced), one "technical issues, should be
+    resolved soon" post. It is not repeated while the outage lasts.
+  - When the app is back and has stayed healthy for 10 minutes, "All is well" is posted at once (it does not wait for the 3 hour mark),
+    and the 3 hour clock restarts from that post.
+  - "Down" means the API does not answer here or through the public tunnel, a service it needs is stopped, or no packets have arrived for
+    10 minutes. A nearly full disk, slowness and Discord trouble are not announced to the public.
+- `DISCORD_ALERTS_WEBHOOK` is the private technical channel. It gets the problem list plus raw numbers (service states, HTTP codes,
+  response times, packets, disk, memory, load) when a problem has lasted 2 checks or changes, and an "All clear" line when it is gone.
+  This one does notify. Problems include: a service down, database unreadable, no packets, API or tunnel not answering, API slow
+  (health check over 2 s), load over 1.5 per CPU, memory under 10% free, disk over 85%.
+- If this whole machine is off, it cannot post anything. Healthchecks.io notices the missing pings and emails.
+- `python3 /opt/loraaprs-wardriver/server/monitor.py alert-test` sends one test line to the private channel only.
+
+Test: `python3 server/test_status.py`.

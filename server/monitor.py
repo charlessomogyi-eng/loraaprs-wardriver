@@ -7,6 +7,7 @@
                       the pings stop and Healthchecks.io emails you.
   monitor.py report   4 times a day: emails a health report (SMTP_* settings).
   monitor.py print    prints the report here, sends nothing.
+  monitor.py alert-test  sends one test line to the private infrastructure-alerts channel (DISCORD_ALERTS_WEBHOOK).
 
 Settings come from /etc/loraaprs-wardriver.env:
   HC_PING_URL   https://hc-ping.com/<uuid>   (optional)
@@ -16,6 +17,12 @@ Settings come from /etc/loraaprs-wardriver.env:
   PUBLIC_HEALTH_URL  https://api.loraaprs.io/v1/health   (optional, checks the tunnel too)
   DISCORD_LEADERBOARD_WEBHOOK  (optional) when set, the check also makes sure the weekly Discord post is healthy: its timer is
                 running, its last run did not fail, and Discord still accepts the webhook (a read-only look, nothing is posted)
+  DISCORD_STATUS_WEBHOOK  (optional) public "app-health" channel: a quiet "all is well" post every 3 hours, a quiet "technical issues" post
+                if the app goes down, and an "all is well" 10 minutes after it is back (see status_step). Posts are sent without
+                notifications, so the channel turns bold but nobody is pinged.
+  DISCORD_ALERTS_WEBHOOK  (optional) private "infrastructure-alerts" channel: the technical problem list when something is wrong
+                (this one does notify) and a line when it is fixed
+  STATUS_STATE  where the status posts remember where they are (default /var/lib/loraaprs-wardriver/status-state.json)
   USAGE_IGNORE  your own callsigns, comma separated, without SSID (optional); left out of the
                 "app users" part of the report
 Python 3 standard library only.
@@ -39,6 +46,9 @@ USAGE_DB = os.environ.get("USAGE_DB", "/var/lib/loraaprs-wardriver/usage.db")
 SERVICES = ["loraaprs-wardriver-listener", "loraaprs-wardriver-api", "cloudflared"]
 STALE_MIN = 10
 DISK_WARN_PCT = 85
+SLOW_API_MS = 2000          # the health answer should take milliseconds; this much means the API is struggling
+LOAD_PER_CPU = 1.5          # 5 minute load average per CPU core
+MEM_FREE_WARN_PCT = 10      # available memory, as a percent of the total
 
 
 def iso(dt):
@@ -160,16 +170,34 @@ def gather():
     if s["disk_used_pct"] > DISK_WARN_PCT:
         s["problems"].append(f"disk {s['disk_used_pct']}% full")
     s["load"] = os.getloadavg()
+    t = time.monotonic()
     code, body = http_json("http://127.0.0.1:" + os.environ.get("API_PORT", "8787") + "/v1/health")
     s["api_local"] = code
+    s["api_local_ms"] = round((time.monotonic() - t) * 1000)
     if code != 200:
         s["problems"].append(f"API on this machine answered {code}: {body.get('error', '')}".strip())
+    elif s["api_local_ms"] > SLOW_API_MS:
+        s["problems"].append(f"API is slow: the local health check took {s['api_local_ms']} ms")
     url = os.environ.get("PUBLIC_HEALTH_URL")
     if url:
+        t = time.monotonic()
         code, body = http_json(url)
         s["api_public"] = code
+        s["api_public_ms"] = round((time.monotonic() - t) * 1000)
         if code != 200:
             s["problems"].append(f"public API {url} answered {code}")
+        elif s["api_public_ms"] > SLOW_API_MS:
+            s["problems"].append(f"public API is slow: the health check through the tunnel took {s['api_public_ms']} ms")
+    cpus = os.cpu_count() or 1
+    if s["load"][1] / cpus > LOAD_PER_CPU:
+        s["problems"].append(f"high load: 5 min average {s['load'][1]:.2f} on {cpus} CPU{'s' if cpus != 1 else ''}")
+    try:
+        mem = dict((l.split(":")[0], int(l.split()[1])) for l in open("/proc/meminfo") if l.split()[1:2])
+        s["mem_avail_pct"] = round(mem["MemAvailable"] / mem["MemTotal"] * 100, 1)
+        if s["mem_avail_pct"] < MEM_FREE_WARN_PCT:
+            s["problems"].append(f"low memory: {s['mem_avail_pct']}% available")
+    except (OSError, KeyError, ValueError, ZeroDivisionError):
+        pass
     hook = os.environ.get("DISCORD_LEADERBOARD_WEBHOOK", "").strip()
     if hook:
         discord_checks(s, hook)
@@ -180,6 +208,157 @@ def gather():
     return s
 
 
+# ---------- Discord status posts ----------
+STATUS_STATE = os.environ.get("STATUS_STATE", "/var/lib/loraaprs-wardriver/status-state.json")
+ALL_WELL_EVERY = timedelta(hours=3) - timedelta(seconds=150)   # the check runs every 5 min, so aim just under 3 h to keep the clock from drifting
+BACK_UP_WAIT = timedelta(minutes=10)                           # how long the app must stay healthy after an outage before "all is well" is posted
+FAILS_TO_ANNOUNCE = 2                                          # consecutive bad checks (about 5 to 10 min) before anyone is told; a restart is not an outage
+SUPPRESS_NOTIFICATIONS = 1 << 12                               # Discord message flag: shows the channel as unread, sends no notification
+
+
+def app_down(s):
+    """True when the app is not working for its users: the API is not answering (here or through the public tunnel), a service it needs
+    is stopped, or no packets are arriving. Things like a nearly full disk or a Discord webhook problem are real, but they go to the
+    infrastructure channel only."""
+    if s.get("api_local") != 200:
+        return True
+    if "api_public" in s and s["api_public"] != 200:
+        return True
+    if any(s["services"].get(n) not in ("active", "unknown") for n in SERVICES):
+        return True
+    return not s.get("packets_10min")
+
+
+def norm_problems(problems):
+    """The problem list with digits removed, so a count that changes ('disk 86% full', '87%') is not a new problem."""
+    return sorted("".join(ch for ch in p if not ch.isdigit()) for p in problems)
+
+
+def status_embed(kind, now):
+    stamp = iso(now)
+    if kind == "down":
+        return {"title": "The Wardriver app is having technical issues",
+                "description": "Something is not working right now, so the app may be slow or may not load results. We are on it and this should be resolved soon.",
+                "color": 0xE08C1A, "timestamp": stamp}
+    desc = "The Wardriver app and its data are running normally."
+    if kind == "back":
+        desc = "The earlier technical issue is resolved. The Wardriver app and its data are running normally again."
+    return {"title": "All is well", "description": desc, "color": 0x4FB06D, "timestamp": stamp}
+
+
+def post_webhook(url, embed, silent):
+    """Posts one embed. Returns True when Discord accepted it. The URL is a secret and is never printed."""
+    body = {"embeds": [embed], "allowed_mentions": {"parse": []}}
+    if silent:
+        body["flags"] = SUPPRESS_NOTIFICATIONS
+    req = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "User-Agent": "loraaprs-wardriver-monitor"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return 200 <= r.status < 300
+    except urllib.error.HTTPError as e:
+        print("discord post: HTTP", e.code, file=sys.stderr)
+    except OSError as e:
+        print("discord post:", type(e).__name__, file=sys.stderr)
+    return False
+
+
+def status_step(st, now, down, problems, send_status, send_alert):
+    """One check's worth of the app-health logic. st is the saved state (a dict, changed and returned), now a datetime, down whether the
+    app is unhealthy this time, problems the full problem list, send_status(kind) and send_alert(text) post and return True when sent.
+
+    app-health channel (quiet):
+      healthy and no outage announced:   "all is well" every 3 hours
+      down for FAILS_TO_ANNOUNCE checks: one "technical issues" post (not repeated while it stays down)
+      back up and healthy for 10 min:    "all is well" at once, and the 3 hour clock restarts from that post
+    infrastructure-alerts channel: the problem list when it changes, and a line when everything is clear again."""
+    iso_now = iso(now)
+    ts = lambda k: datetime.fromisoformat(st[k]) if st.get(k) else None
+    if down:
+        st["fails"] = st.get("fails", 0) + 1
+        st["healthy_since"] = None
+        if st["fails"] >= FAILS_TO_ANNOUNCE and not st.get("announced_down"):
+            if send_status("down"):
+                st["announced_down"] = True
+                st["down_since"] = iso_now
+                st["post_failures"] = 0
+            else:
+                st["post_failures"] = st.get("post_failures", 0) + 1
+    else:
+        st["fails"] = 0
+        if st.get("announced_down"):
+            st["healthy_since"] = st.get("healthy_since") or iso_now
+            if now - ts("healthy_since") >= BACK_UP_WAIT:
+                if send_status("back"):
+                    st.update(announced_down=False, healthy_since=None, down_since=None, last_ok_post=iso_now, post_failures=0)
+                else:
+                    st["post_failures"] = st.get("post_failures", 0) + 1
+        else:
+            last = ts("last_ok_post")
+            if last is None or now - last >= ALL_WELL_EVERY:
+                if send_status("ok"):
+                    st["last_ok_post"] = iso_now
+                    st["post_failures"] = 0
+                else:
+                    st["post_failures"] = st.get("post_failures", 0) + 1
+    # private channel
+    if problems:
+        st["bad_checks"] = st.get("bad_checks", 0) + 1
+        key = norm_problems(problems)
+        if st["bad_checks"] >= FAILS_TO_ANNOUNCE and st.get("alerted") != key:
+            if send_alert("Problems on the Wardriver server:\n" + "\n".join("- " + p for p in problems)):
+                st["alerted"] = key
+    else:
+        st["bad_checks"] = 0
+        if st.get("alerted") is not None:
+            if send_alert("All clear: the problems on the Wardriver server are gone."):
+                st["alerted"] = None
+    return st
+
+
+def load_state():
+    try:
+        with open(STATUS_STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    tmp = STATUS_STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, STATUS_STATE)
+
+
+def tech_block(s):
+    """The raw numbers for the private infrastructure channel, for someone who reads logs. Never holds a webhook URL."""
+    sv = " ".join(f"{n.replace('loraaprs-wardriver-', '')}={st}" for n, st in s["services"].items())
+    fields = [("host", s["host"]), ("utc", s["time"]), ("services", sv), ("api local/public", f"{s.get('api_local')}/{s.get('api_public', '-')}"),
+              ("api ms local/public", f"{s.get('api_local_ms')}/{s.get('api_public_ms', '-')}"), ("mem available", f"{s.get('mem_avail_pct')}%"),
+              ("last packet", s.get("last_packet")), ("packets 10min/6h", f"{s.get('packets_10min')}/{s.get('packets_6h')}"),
+              ("disk used/free", f"{s.get('disk_used_pct')}% / {s.get('disk_free_gb')} GB"), ("db MB", s.get("db_mb")),
+              ("load", " ".join(f"{x:.2f}" for x in s["load"]))]
+    return "\n\n```\n" + "\n".join(f"{k}: {v}" for k, v in fields if v is not None) + "\n```"
+
+
+def discord_status(s):
+    """Runs after every check. Never lets a Discord or file problem break the check itself."""
+    status_hook = os.environ.get("DISCORD_STATUS_WEBHOOK", "").strip()
+    alerts_hook = os.environ.get("DISCORD_ALERTS_WEBHOOK", "").strip()
+    if not status_hook and not alerts_hook:
+        return
+    now = datetime.now(timezone.utc)
+    send_status = (lambda kind: post_webhook(status_hook, status_embed(kind, now), True)) if status_hook else (lambda kind: True)
+    send_alert = ((lambda text: post_webhook(alerts_hook, {"title": "Wardriver server", "description": (text + tech_block(s))[:3900],
+                                                           "color": 0xD9534F if text.startswith("Problems") else 0x4FB06D, "timestamp": iso(now)}, False))
+                  if alerts_hook else (lambda text: True))
+    st = status_step(load_state(), now, app_down(s), s["problems"], send_status, send_alert)
+    if status_hook and st.get("post_failures", 0) >= 3 and "app-health" not in " ".join(s["problems"]):
+        s["problems"].append("the app-health Discord post keeps failing (sudo journalctl -u loraaprs-wardriver-check -n 30; the webhook may be gone)")
+    save_state(st)
+
+
 def text(s):
     lines = [f"LoRa APRS Wardriver server: {'OK' if not s['problems'] else 'PROBLEMS'}", f"{s['time']} UTC on {s['host']}", ""]
     if s["problems"]:
@@ -188,7 +367,8 @@ def text(s):
     for k, label in [("last_packet", "Last packet"), ("packets_10min", "Packets, last 10 min"), ("packets_6h", "Packets, last 6 h"),
                      ("rf_6h", "Heard on RF by an iGate, last 6 h"), ("stations_6h", "Stations, last 6 h"), ("igates_6h", "iGates, last 6 h"),
                      ("db_mb", "Database (MB)"), ("disk_used_pct", "Disk used (%)"), ("disk_free_gb", "Disk free (GB)"),
-                     ("api_local", "API on the server (HTTP)"), ("api_public", "Public API (HTTP)"),
+                     ("api_local", "API on the server (HTTP)"), ("api_local_ms", "API health, local (ms)"), ("api_public", "Public API (HTTP)"),
+                     ("api_public_ms", "API health, public (ms)"), ("mem_avail_pct", "Memory available (%)"),
                      ("discord_webhook", "Discord webhook"), ("discord_last_run", "Last weekly Discord post run")]:
         if k in s:
             lines.append(f"{label}: {s[k]}")
@@ -251,8 +431,17 @@ if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "print"
     s = gather()
     if mode == "check":
+        try:
+            discord_status(s)
+        except Exception as e:                      # the check and its Healthchecks ping matter more than the Discord posts
+            print("discord status:", type(e).__name__, e, file=sys.stderr)
         ping_hc(s)
         print(text(s).splitlines()[0])
+    elif mode == "alert-test":
+        hook = os.environ.get("DISCORD_ALERTS_WEBHOOK", "").strip() or sys.exit("alert-test: set DISCORD_ALERTS_WEBHOOK in /etc/loraaprs-wardriver.env")
+        ok = post_webhook(hook, {"title": "Wardriver server", "description": "Test: infrastructure alerts are connected.", "color": 0x5AA3E0,
+                                 "timestamp": iso(datetime.now(timezone.utc))}, False)
+        print("test sent" if ok else "test FAILED (see above)")
     elif mode == "report":
         send_mail(s)
         print("report sent:", "OK" if not s["problems"] else "; ".join(s["problems"]))
