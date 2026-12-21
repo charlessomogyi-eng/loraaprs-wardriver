@@ -112,8 +112,10 @@ an iGate heard on RF are counted, and fixed stations are left out. `grid` limits
 ## Weekly Discord post
 
 `discord_post.py` posts the 7-day app leaderboard to a Discord channel through a webhook: the top five among people who used the
-phone app, on each of the three lists (explorer, farthest reach, iGates reached). The whole-network board is not posted; it stays in the
-app's Stats tab. Nothing is posted until `APP_BOARD_MIN` people (default 1) have used the app. Add the channel's webhook URL
+phone app, on each of the three lists (explorer, farthest reach, iGates reached). Below it, a second box titled "Interesting LoRa APRS
+stats" shows top-five lists for the whole network, clearly marked as not from the app: farthest direct hit, most map squares, most iGates
+reached, balloons and aircraft, and the busiest iGates and digipeaters of the last 24 hours. Nothing is posted until `APP_BOARD_MIN`
+people (default 1) have used the app. Add the channel's webhook URL
 to `/etc/loraaprs-wardriver.env` (the URL is a secret, so it lives only there):
 
 ```
