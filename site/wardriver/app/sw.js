@@ -9,7 +9,7 @@
 //
 // To retire this worker, publish a version of this file that unregisters itself.
 
-const CACHE = 'wardriver-app-v10';
+const CACHE = 'wardriver-app-v11';
 const SCOPE = self.registration.scope;                       // e.g. https://loraaprs.io/wardriver/app/
 const MAPLIBRE = /\/maplibre-gl@[^/]+\/dist\/maplibre-gl\.(js|css)$/;
 const SLOW_MS = 4000;                                        // serve the saved copy if the network takes longer than this
