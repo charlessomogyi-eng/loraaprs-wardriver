@@ -136,4 +136,49 @@ const ca = cs.find(x => x.key === c.cellOf(49.5, -72.75));
 assert.strictEqual(ca.state, 'heard'); assert.deepStrictEqual(ca.by, { 'W1GATE-10 (iGate)': 1 });
 assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed');
 
+// --- where a beacon happened: phone fix when fresh, the tracker's own position when the phone's fix is stale ---
+{
+  const beacon = (fix, pos, kind = 'tx') => ({ kind, fix, pos });
+  const phone = (lat, lon, age, spd = 12, acc = 5) => ({ lat, lon, acc, spd, age });
+  const trk = { lat: 49.51, lon: -72.76 };
+  // fresh fix: the phone wins
+  let l = c.evLoc(beacon(phone(49.5, -72.75, 400), trk)); assert.strictEqual(l.src, 'phone'); assert.strictEqual(l.lat, 49.5);
+  // 19 s old while moving: stale, so the tracker's position is used (the case seen on the 2026-12-20 drive)
+  l = c.evLoc(beacon(phone(49.5, -72.75, 19000), trk)); assert.strictEqual(l.src, 'tracker'); assert.strictEqual(l.lat, 49.51);
+  // stale and no tracker position (a tracker without GPS): left out
+  assert.strictEqual(c.evLoc(beacon(phone(49.5, -72.75, 19000), null)), null);
+  // standing still: a 15 s old fix is still right
+  l = c.evLoc(beacon(phone(49.5, -72.75, 15000, 0.1), trk)); assert.strictEqual(l.src, 'phone');
+  // but not after a minute
+  assert.strictEqual(c.evLoc(beacon(phone(49.5, -72.75, 90000, 0.1), null)), null);
+  // fix without an age (older exports) is trusted as before
+  l = c.evLoc(beacon({ lat: 49.5, lon: -72.75, acc: 5 }, trk)); assert.strictEqual(l.src, 'phone');
+  // poor accuracy on a fresh fix is still left out
+  assert.strictEqual(c.evLoc(beacon(phone(49.5, -72.75, 400, 12, 500), trk), 100), null);
+  // no phone fix at all but a tracker position: used for our own beacon
+  l = c.evLoc(beacon(null, trk)); assert.strictEqual(l.src, 'tracker');
+  // another station's packet never borrows its position
+  assert.strictEqual(c.evLoc(beacon(phone(49.5, -72.75, 19000), trk, 'rx')), null);
+  // a stale-fix beacon lands in the tracker's square, not the stale one
+  const sc = c.summarizeCells([{ kind: 'tx', heard: true, fix: phone(49.5, -72.75, 19000), pos: trk }]);
+  assert.strictEqual(sc.length, 1); assert.strictEqual(sc[0].key, c.cellOf(49.51, -72.76));
+}
+
+// --- export: a result for every beacon, and the Bluetooth link log ---
+{
+  const sess = { id: 'x', started: '2026-01-01T00:00:00Z', tracker: 'N0CALL-8', app: 't', links: [{ t: 5, state: 'connected', detail: 'KISS' }, { t: 9, state: 'lost' }],
+    events: [{ t: 1, kind: 'tx', heard: true, echoes: [{ by: ['W1DIG-10'] }] }, { t: 2, kind: 'tx', heard: false, igates: ['W1GATE-10'] },
+             { t: 3, kind: 'tx', heard: false }, { t: 4, kind: 'tx' }, { t: 5, kind: 'rx', raw: 'A>B:x' }] };
+  const lines = c.toNdjson(sess).trim().split('\n').map(JSON.parse);
+  const ev = lines.filter(o => o.type === 'event');
+  assert.deepStrictEqual(ev.map(o => o.result), ['heard', 'heard', 'missed', 'pending', undefined]);
+  assert.strictEqual(ev[1].heard, false);                       // the original field is untouched
+  assert.strictEqual(lines.filter(o => o.type === 'link').length, 2);
+  const back = c.fromNdjson(c.toNdjson(sess));
+  assert.strictEqual(back.events.length, 5); assert.deepStrictEqual(back.links.map(l => l.state), ['connected', 'lost']);
+  // a file from an older app, with no link lines, still opens
+  const old = c.fromNdjson(JSON.stringify({ type: 'session', id: 'o', started: null, tracker: 'N0CALL-8' }) + '\n' + JSON.stringify({ type: 'event', t: 1, kind: 'tx' }) + '\n');
+  assert.strictEqual(old.events.length, 1); assert.strictEqual(old.links, undefined);
+}
+
 console.log('all parser tests passed');

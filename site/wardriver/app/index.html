@@ -527,11 +527,26 @@ function cellBounds(key) {
 // Summarise own beacons per cell. heard = at least one beacon in the cell was heard:
 // repeated by a digipeater (e.heard) or gated to APRS-IS by an iGate (e.igates).
 // Beacons with no fix, or a fix worse than maxAcc metres, are left out of the map.
+// Where an event happened. The phone's fix is used while it is fresh. If the phone's location has stalled (Chrome can pause
+// it when the screen is off), a fix that is 10 s or more old would put a moving car in the wrong place, so the position the
+// tracker put inside its own beacon is used instead. A phone that is standing still (under 1 m/s) may keep a fix up to 60 s old.
+// Only our own beacons (kind tx) fall back to the tracker's position; in other packets it is someone else's position.
+// Returns { lat, lon, acc, src } or null when nothing trustworthy is known.
+const FIX_FRESH_MS = 10000, FIX_STILL_MS = 60000;
+function evLoc(e, maxAcc = 100) {
+  const f = e.fix, p = e.pos;
+  const still = !!f && f.spd != null && f.spd < 1;
+  const fresh = !!f && (f.age == null || f.age <= FIX_FRESH_MS || (still && f.age <= FIX_STILL_MS));
+  if (fresh) return (f.acc != null && f.acc > maxAcc) ? null : { lat: f.lat, lon: f.lon, acc: f.acc, src: 'phone' };
+  if (e.kind === 'tx' && p && p.lat != null && p.lon != null) return { lat: p.lat, lon: p.lon, acc: null, src: 'tracker' };
+  return null;
+}
 function summarizeCells(events, maxAcc = 100) {
   const cells = new Map();
   for (const e of events) {
-    if (e.kind !== 'tx' || !e.fix || (e.fix.acc != null && e.fix.acc > maxAcc)) continue;
-    const k = cellOf(e.fix.lat, e.fix.lon);
+    const loc = e.kind === 'tx' ? evLoc(e, maxAcc) : null;
+    if (!loc) continue;
+    const k = cellOf(loc.lat, loc.lon);
     const c = cells.get(k) || { key: k, beacons: 0, heard: 0, missed: 0, pending: 0, by: {} };
     c.beacons++;
     const ig = e.igates || [];
@@ -551,7 +566,11 @@ function summarizeCells(events, maxAcc = 100) {
 // ---------- NDJSON: first line describes the session, then one event per line ----------
 function toNdjson(session) {
   const head = { type: 'session', format: 'loraaprs-wardriver/1', id: session.id, started: session.started, tracker: session.tracker, app: session.app || null };
-  return [JSON.stringify(head), ...session.events.map(e => JSON.stringify(Object.assign({ type: 'event' }, e)))].join('\n') + '\n';
+  // "result" is added for beacons so a reader of the file does not have to work it out: heard = a digipeater repeat was heard
+  // or an iGate put the beacon on APRS-IS (the "heard" field alone only means a repeat was heard).
+  const result = e => e.kind !== 'tx' ? {} : { result: (e.heard === true || (e.igates && e.igates.length)) ? 'heard' : e.heard === false ? 'missed' : 'pending' };
+  return [JSON.stringify(head), ...session.events.map(e => JSON.stringify(Object.assign({ type: 'event' }, e, result(e)))),
+    ...(session.links || []).map(l => JSON.stringify(Object.assign({ type: 'link' }, l)))].join('\n') + '\n';
 }
 function fromNdjson(text) {
   const t = text.trim();
@@ -561,7 +580,8 @@ function fromNdjson(text) {
     if (!line.trim()) continue;
     const o = JSON.parse(line);
     if (o.type === 'session') { s.id = o.id; s.started = o.started; s.tracker = o.tracker; }
-    else { delete o.type; s.events.push(o); }
+    else if (o.type === 'link') { delete o.type; (s.links = s.links || []).push(o); }
+    else { delete o.type; delete o.result; s.events.push(o); }   // result is worked out again from heard / igates
   }
   return s;
 }
@@ -585,12 +605,12 @@ function matchIgates(beacons, packets, windowMs = 120000) {
 
 function hex(bytes) { return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' '); }
 
-if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+if (typeof module !== 'undefined') module.exports = { evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21c';
+const APP_VERSION = 'beta 2026-12-21d';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -617,7 +637,9 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
 };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-function newSession() { return { id: newId(), started: new Date().toISOString(), tracker: myCall() || null, app: APP_VERSION, events: [] }; }
+function newSession() { return { id: newId(), started: new Date().toISOString(), tracker: myCall() || null, app: APP_VERSION, events: [], links: [] }; }
+// Bluetooth connection changes are kept next to the events (not among them) so a gap in the log can be explained.
+function logLink(state, detail) { (session.links = session.links || []).push(detail ? { t: Date.now(), state, detail } : { t: Date.now(), state }); saveSession(); }
 
 let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true }, store.get(SET_KEY, {}));
 let session = store.get(CUR_KEY, null);
@@ -995,14 +1017,13 @@ function renderMap(ev) {
     return { type: 'Feature', properties: { state: c.state, beacons: c.beacons, heard: c.heard, missed: c.missed, pending: c.pending, by: JSON.stringify(c.by) },
       geometry: { type: 'Polygon', coordinates: [[[b.west, b.south], [b.east, b.south], [b.east, b.north], [b.west, b.north], [b.west, b.south]]] } };
   }) });
-  const fixes = ev.filter(e => e.fix && (e.fix.acc == null || e.fix.acc <= settings.acc));
   const pts = []; let prev = null;
-  for (const e of fixes) { if (!prev || prev.lat !== e.fix.lat || prev.lon !== e.fix.lon) pts.push([e.fix.lon, e.fix.lat]); prev = e.fix; }
+  for (const e of ev) { const l = evLoc(e, settings.acc); if (!l) continue; if (!prev || prev.lat !== l.lat || prev.lon !== l.lon) pts.push([l.lon, l.lat]); prev = l; }
   map.getSource('track').setData({ type: 'FeatureCollection', features: pts.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } }] : [] });
-  map.getSource('beacons').setData({ type: 'FeatureCollection', features: ev.filter(e => e.kind === 'tx' && e.fix && (e.fix.acc == null || e.fix.acc <= settings.acc)).map(e => ({
-    type: 'Feature', properties: { t: e.t, heard: isHeard(e) ? 'true' : String(e.heard), acc: e.fix.acc,
+  map.getSource('beacons').setData({ type: 'FeatureCollection', features: ev.filter(e => e.kind === 'tx' && evLoc(e, settings.acc)).map(e => { const l = evLoc(e, settings.acc); return {
+    type: 'Feature', properties: { t: e.t, heard: isHeard(e) ? 'true' : String(e.heard), acc: l.acc,
       by: [...new Set((e.echoes || []).flatMap(x => x.by)), ...(e.igates || []).map(g => g + ' (iGate)')].join(', ') },
-    geometry: { type: 'Point', coordinates: [e.fix.lon, e.fix.lat] } })) });
+    geometry: { type: 'Point', coordinates: [l.lon, l.lat] } }; }) });
   renderStations(ev);
 }
 // Other stations whose position we decoded, as labelled chips. Digipeaters get an amber ring.
@@ -1032,7 +1053,7 @@ function updateMe() {
 }
 function fitToShown() {
   if (!map) return;
-  const pts = shown().filter(e => e.fix).map(e => [e.fix.lon, e.fix.lat]);
+  const pts = shown().map(e => evLoc(e, settings.acc)).filter(Boolean).map(l => [l.lon, l.lat]);
   if (!pts.length) return;
   const b = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
   map.fitBounds(b, { padding: 60, maxZoom: 15, duration: 0 });
@@ -1083,20 +1104,23 @@ async function openGatt() {
   notifyChar.addEventListener('characteristicvaluechanged', onNotify);
   diag.svc = mode === 'kiss' ? 'KISS' : 'text (Nordic UART)';
   setBt('ok', `connected to ${device.name || 'tracker'} (${mode === 'kiss' ? 'KISS' : 'text'})`, device.name || 'BT');
+  logLink('connected', mode === 'kiss' ? 'KISS' : 'text');
   $('bConnect').disabled = true; $('bDisconnect').disabled = false;
   if (!session.tracker) { session.tracker = myCall(); saveSession(); }
 }
 async function onDisconnected() {
   $('bConnect').disabled = false; $('bDisconnect').disabled = true;
-  if (userDisconnect) { userDisconnect = false; setBt('', 'disconnected', 'BT'); return; }
+  if (userDisconnect) { userDisconnect = false; setBt('', 'disconnected', 'BT'); logLink('disconnected', 'by user'); return; }
   beep();
   diag.drops++;
+  logLink('lost');
   setBt('bad', 'LOST, reconnecting…', 'LOST');
   for (let i = 0; i < 10 && device && !device.gatt.connected; i++) {
     await new Promise(r => setTimeout(r, 3000));
     try { await openGatt(); return; } catch (e) { diag.err = errText(e); }
   }
   setBt('bad', 'lost. Tap Connect.', 'LOST');
+  logLink('gave up', 'after 10 tries');
 }
 // The Tracker data line: is anything arriving over the Bluetooth link, and can it be read as APRS?
 function linkConnected() { return !!(device && device.gatt && device.gatt.connected); }
