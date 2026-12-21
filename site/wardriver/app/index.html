@@ -43,6 +43,7 @@
   .ico { width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--card2); color:var(--text);
          font:800 17px Inter, system-ui, sans-serif; display:grid; place-items:center; padding:0; flex:none; text-decoration:none; }
   .ico.warn { color:var(--amber); border-color:#6b4a18; }
+  .ico.help { width:auto; padding:0 13px; border-radius:17px; font-size:12px; letter-spacing:.06em; color:var(--amber); border-color:#6b4a18; }
   .howto { position:fixed; inset:0; z-index:50; background:#000b; display:none; align-items:flex-end; justify-content:center; }
   .howto.on { display:flex; }
   .howto .sheet { background:var(--bar); border-top:2px solid var(--amber); border-radius:18px 18px 0 0; width:100%; max-width:640px;
@@ -196,7 +197,7 @@
     <div class="chips">
       <div class="chip" id="chipBt"><span class="dot" id="dotBt"></span><span id="txtBt">BT</span></div>
       <div class="chip" id="chipGps"><span class="dot" id="dotGps"></span><span id="txtGps">GPS</span></div>
-      <button class="ico" id="bHelp" title="How to use the wardriver" aria-label="How to use the wardriver">?</button>
+      <button class="ico help" id="bHelp" title="How to use the wardriver" aria-label="How to use the wardriver">HELP</button>
       <a class="ico warn" id="bReport" title="Report a bug, issue or concern" aria-label="Report a bug, issue or concern" href="mailto:wardriver@loraaprs.io">!</a>
     </div>
   </div>
@@ -578,7 +579,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20h';
+const APP_VERSION = 'beta 2026-12-20i';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
