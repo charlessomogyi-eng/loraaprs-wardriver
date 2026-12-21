@@ -104,6 +104,7 @@
   .start.on { display:block; }
   .start b { color:var(--text); display:block; font-size:15px; margin-bottom:4px; }
   .start .btnrow { margin-top:10px; }
+  .linkbtn { background:none; border:0; padding:0; color:var(--amber); font:inherit; text-decoration:underline; }
   .sw { display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; }
   .layers { position:absolute; right:62px; top:10px; z-index:3; background:rgba(27,26,25,.97); border:1px solid var(--line);
             border-radius:12px; padding:6px; display:none; min-width:150px; }
@@ -297,6 +298,7 @@
         <button class="btn" id="bConnect">Connect</button>
         <button class="btn sec" id="bDisconnect" disabled>Disconnect</button>
       </div>
+      <p class="note" style="margin:10px 0 0">Tracker not in the list? <button class="linkbtn" id="bConnectAll">Show all Bluetooth devices</button></p>
       <div class="status"><span class="dot" id="dotBt2"></span><span id="bleStatus">Bluetooth: not connected</span></div>
       <div class="status"><span class="dot" id="dotGps2"></span><span id="gpsStatus">GPS: waiting</span></div>
       <div class="status"><span class="dot" id="dotWake"></span><span id="wakeStatus">Screen: not held on</span></div>
@@ -585,7 +587,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20k';
+const APP_VERSION = 'beta 2026-12-20m';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -1042,12 +1044,14 @@ $('legend').classList.toggle('hide', !settings.legend); $('bLegend').classList.t
 $('bLegend').onclick = () => { settings.legend = !settings.legend; saveSettings(); $('legend').classList.toggle('hide', !settings.legend); $('bLegend').classList.toggle('on', settings.legend); };
 
 // ---------- Bluetooth ----------
-async function connect() {
+async function connect(all) {
   if (!navigator.bluetooth) { toast('Web Bluetooth is not available here. Use Chrome on Android.'); return; }
   if (!myCall()) { toast('Enter your tracker\'s callsign with SSID first, for example N0CALL-9.'); $('call').focus(); return; }
   try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {}
   try {
-    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [KISS_SVC] }, { services: [NUS_SVC] }], optionalServices: [KISS_SVC, NUS_SVC] });
+    device = await navigator.bluetooth.requestDevice(all
+      ? { acceptAllDevices: true, optionalServices: [KISS_SVC, NUS_SVC] }
+      : { filters: [{ services: [KISS_SVC] }, { services: [NUS_SVC] }], optionalServices: [KISS_SVC, NUS_SVC] });
     device.addEventListener('gattserverdisconnected', onDisconnected);
     await openGatt();
     holdWake();
@@ -1080,11 +1084,13 @@ async function onDisconnected() {
   setBt('bad', 'lost. Tap Connect.', 'LOST');
 }
 // Reconnecting after a long gap (a stop, a store visit, another day): ask whether this is the same drive.
-$('bConnect').onclick = () => {
+function startConnect(all) {
   const last = session.events.length ? session.events[session.events.length - 1].t : 0;
-  if (!navigator.bluetooth || !myCall() || !last || Date.now() - last <= ASK_AFTER_MS || Date.now() - lastAnswer <= ASK_AFTER_MS) { connect(); return; }
-  showAsk(Date.now(), last, connect);
-};
+  if (!navigator.bluetooth || !myCall() || !last || Date.now() - last <= ASK_AFTER_MS || Date.now() - lastAnswer <= ASK_AFTER_MS) { connect(all); return; }
+  showAsk(Date.now(), last, () => connect(all));
+}
+$('bConnect').onclick = () => startConnect(false);
+$('bConnectAll').onclick = () => startConnect(true);
 $('bAskCont').onclick = () => finishAsk(false);
 $('bAskNew').onclick = () => finishAsk(true);
 $('driveAsk').onclick = ev => { if (ev.target === $('driveAsk')) finishAsk(false); };
