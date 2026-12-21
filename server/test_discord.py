@@ -10,18 +10,19 @@ view = {"stations": 3, "explorer": [row(1, "K1AAA-8", 40), row(2, "K1BBB-7", 12)
 data = {"ready": True, "days": 7, "stations": 3, **view, "app": {**view, "stations": 1}}
 
 assert D.build({"ready": False}) is None
-assert D.build({"ready": True, "days": 7, "stations": 0, "explorer": [], "reach": [], "igates": [], "app": {"stations": 0}}) is None
+assert D.build({"ready": True, "days": 7, "stations": 900, **view, "app": {"stations": 0, "explorer": [], "reach": [], "igates": []}}) is None   # whole network only: nothing to post
 p = D.build(data)["embeds"][0]
 names = [f["name"] for f in p["fields"]]
-assert not any(n.startswith("App drivers") for n in names), names        # fewer than 3 app users: no app board
-assert names == ["All stations: Explorer", "All stations: Farthest reach", "All stations: iGates reached"], names
+assert names == ["Explorer", "Farthest reach", "iGates reached"], names
 assert "1. **K1AAA-8**: 40 squares" in p["fields"][0]["value"]
 assert "32.5 km (20.2 mi) via W1GATE-10" in p["fields"][1]["value"], p["fields"][1]["value"]
 assert "1 iGate" in p["fields"][2]["value"] and "1 iGates" not in p["fields"][2]["value"]
-data["app"]["stations"] = 3
-names = [f["name"] for f in D.build(data)["embeds"][0]["fields"]]
-assert names[0] == "App drivers: Explorer" and "All stations: Explorer" in names, names   # app board first
-assert all(len(f["value"]) <= 1024 for f in D.build(data)["embeds"][0]["fields"])
+assert "3 ranked" not in p["description"] and "1 ranked" in p["description"], p["description"]
+assert not any("All stations" in f["name"] for f in p["fields"])         # nothing from the whole network is posted
+D.APP_MIN = 3
+assert D.build(data) is None                                           # APP_BOARD_MIN not reached
+D.APP_MIN = 1
+assert all(len(f["value"]) <= 1024 for f in p["fields"])
 
 got = {}
 class H(BaseHTTPRequestHandler):

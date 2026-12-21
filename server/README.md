@@ -111,8 +111,9 @@ an iGate heard on RF are counted, and fixed stations are left out. `grid` limits
 
 ## Weekly Discord post
 
-`discord_post.py` posts the 7-day leaderboard to a Discord channel through a webhook: the top five on each of the three lists, the
-app board first (shown once `APP_BOARD_MIN` people, default 3, have used the app) and then all stations. Add the channel's webhook URL
+`discord_post.py` posts the 7-day app leaderboard to a Discord channel through a webhook: the top five among people who used the
+phone app, on each of the three lists (explorer, farthest reach, iGates reached). The whole-network board is not posted; it stays in the
+app's Stats tab. Nothing is posted until `APP_BOARD_MIN` people (default 1) have used the app. Add the channel's webhook URL
 to `/etc/loraaprs-wardriver.env` (the URL is a secret, so it lives only there):
 
 ```
