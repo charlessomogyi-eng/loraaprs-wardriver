@@ -88,6 +88,9 @@
   .mapbtns button { width:44px; height:44px; border:0; background:rgba(27,26,25,.94); display:grid; place-items:center; }
   .mapbtns button.on { color:var(--amber); }
   .mapbtns svg { width:22px; height:22px; }
+  .mapbtns button.lbl-btn, #bMapNew { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; color:var(--text); }
+  #bMapNew svg { width:18px; height:18px; }
+  #bMapNew .lbl { font-size:9px; letter-spacing:.05em; font-weight:700; }
   .gpsbox { position:absolute; left:10px; top:10px; z-index:2; background:rgba(27,26,25,.92); border:1px solid var(--line);
             border-radius:10px; padding:6px 10px; font:600 13px var(--mono); color:var(--dim); }
   .gpsbox b { color:var(--text); }
@@ -214,6 +217,7 @@
     <div class="mapnote" id="mapnote">Basemap not available. Your beacons still plot.</div>
     <div class="mapbtns">
       <button id="bFollow" class="on" title="Follow my position" aria-label="Follow my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+      <button id="bMapNew" title="New drive" aria-label="Save this drive and start a new one"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">NEW</span></button>
       <button id="bLayers" title="Map style" aria-label="Map style"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
       <button id="bLegend" class="on" title="Legend" aria-label="Legend"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
     </div>
@@ -250,7 +254,7 @@
     <div class="card">
       <div class="note" id="curInfo">—</div>
       <div class="btnrow" style="margin-top:10px">
-        <button class="btn sec" id="bExport">Export (NDJSON)</button>
+        <button class="btn sec" id="bExport">Export whole drive</button>
         <button class="btn sec" id="bNew">Start a new drive</button>
       </div>
     </div>
@@ -347,13 +351,13 @@
   <ol>
     <li><b>Get the tracker ready.</b> Power it on and let it get its own GPS fix. Turn its Bluetooth on (BLE, KISS). On a T-Deck that is <b>SET</b>, then <b>Bluetooth</b>, and the status changes from OFF to Waiting. It is off again after every restart.</li>
     <li><b>Free up the Bluetooth.</b> Close APRS Connect, APRSdroid or any other app that connects to the tracker. It talks to one app at a time.</li>
-    <li><b>Start a clean drive.</b> Open the <b>History</b> tab, tap <b>Start a new drive</b> and confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
+    <li><b>Start a clean drive.</b> On the <b>Map</b> tab tap <b>NEW</b> (the + button on the right), or open the <b>History</b> tab and tap <b>Start a new drive</b>, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
     <li><b>Connect.</b> Open the <b>Connect</b> tab. Type the tracker's callsign with SSID exactly as it beacons, tap <b>Connect</b> and pick the tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first. The first time, allow Location (choose Precise) and Nearby devices.</li>
     <li><b>Check three things before you roll.</b> On the Connect tab, <b>Bluetooth</b> says "connected to" your tracker's name and its dot is green. <b>GPS</b> shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). <b>Screen</b> says "will stay on". Put the phone on a mount, ideally charging.</li>
     <li><b>Drive with the Map tab open.</b> Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer, <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
     <li><b>Leave the phone alone while you move.</b> If Bluetooth drops, the phone beeps and the page retries by itself for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap <b>Connect</b> again. If it will not come back, check the Bluetooth switch on the tracker.</li>
     <li><b>Stopping or walking away.</b> On the Connect tab tap <b>Disconnect</b>, so the page does not keep chasing a link that is gone. The tracker keeps running on its own, and the page records nothing while you are away. Back in the car, tap <b>Connect</b> again. If the drive has been quiet for more than 10 minutes, the page asks whether to <b>continue this drive</b> (the same map keeps growing) or <b>start a new one</b> (this one is saved first).</li>
-    <li><b>Save and review your drive.</b> Open the <b>History</b> tab. The <b>This drive</b> card shows your totals. Tap <b>Export (NDJSON)</b> to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. Keep it or send it for review. <b>Start a new drive</b> saves this one under <b>Saved drives</b> and begins a clear one. On a saved drive, <b>View</b> shows it on the map and plays it back, <b>Export</b> saves its file, and <b>Delete</b> removes it. <b>Open file…</b> brings an exported file back. Drives live only on this phone, so export the ones you want to keep.</li>
+    <li><b>Save and review your drive.</b> Open the <b>History</b> tab. The <b>This drive</b> card shows your totals. Tap <b>Export whole drive</b> to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. Keep it or send it for review. <b>Start a new drive</b> saves this one under <b>Saved drives</b> and begins a clear one. On a saved drive, <b>View</b> shows it on the map and plays it back, <b>Export</b> saves its file, and <b>Delete</b> removes it. <b>Open file…</b> brings an exported file back. Drives live only on this phone, so export the ones you want to keep.</li>
   </ol>
   <div class="note" style="margin-bottom:14px"><b style="color:var(--text)">Reading the result.</b> <b>Beacons</b> is how many your tracker sent, <b>Heard</b> and <b>Not heard</b> add up to it (minus any still waiting), and <b>Others</b> is other stations your tracker heard. Green means a digipeater repeat reached your tracker, or an iGate heard the beacon and put it on the internet (our server checks about every 30 seconds while you have a data connection). Red means neither. It does not prove nobody could hear you, and one pass with the tracker inside a car is a minimum, not your full range.</div>
   <div class="note" style="margin-bottom:14px">APRS is public: your beacons and their positions show on sites such as aprs.fi. Chrome on Android only; iPhones cannot use Web Bluetooth.</div>
@@ -573,7 +577,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20e';
+const APP_VERSION = 'beta 2026-12-20f';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
@@ -815,6 +819,7 @@ function sessionSummary(s) {
 }
 function renderHistory() {
   const cs = sessionSummary(session);
+  $('bExport').textContent = `Export whole drive (${cs.c.tx} beacon${cs.c.tx === 1 ? '' : 's'})`;
   $('curInfo').innerHTML = `<b>${esc(cs.label)}</b><br>${cs.c.tx} beacons · ${cs.c.heard} heard · ${cs.c.missed} not heard · ${cs.c.rx} others · ${session.events.length} log lines`;
   if (!drives.length) { $('hist').innerHTML = '<div class="card note">No saved drives yet. When you start a new drive, the current one is saved here.</div>'; return; }
   $('hist').innerHTML = drives.slice().reverse().map(s => {
@@ -836,17 +841,24 @@ function archive(s) {
   while (drives.length > HIST_MAX) drives.shift();
   while (!store.set(HIST_KEY, drives) && drives.length > 1) drives.shift();
 }
-$('bNew').onclick = () => {
-  if (session.events.length && !confirm('Save this drive to History and start a new one?')) return;
+function startNewDrive() {
+  const n = counts(session.events).tx;
+  if (session.events.length && !confirm(`Save this drive (${n} beacon${n === 1 ? '' : 's'}) to History and start a new one?`)) return;
   archive(session); session = newSession(); saveSession(); closeView(); render(); renderHistory();
-};
+}
+$('bNew').onclick = startNewDrive;
+$('bMapNew').onclick = startNewDrive;
 function exportSession(s) {
   const blob = new Blob([toNdjson(s)], { type: 'application/x-ndjson' });
   const t0 = new Date(s.events.length ? s.events[0].t : Date.parse(s.started));
+  const t1 = new Date(s.events.length ? s.events[s.events.length - 1].t : t0.getTime());
   const p = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`, hm = d => `${p(d.getHours())}${p(d.getMinutes())}`;
+  // the name carries the start and the end of the drive, so an export of the whole drive never looks like an earlier one
+  const when = `${ymd(t0)}-${hm(t0)}-to-${ymd(t1) === ymd(t0) ? '' : ymd(t1) + '-'}${hm(t1)}`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `wardrive-${(s.tracker || 'NOCALL').replace(/[^A-Z0-9-]/g, '')}-${t0.getFullYear()}${p(t0.getMonth() + 1)}${p(t0.getDate())}-${p(t0.getHours())}${p(t0.getMinutes())}.ndjson`;
+  a.download = `wardrive-${(s.tracker || 'NOCALL').replace(/[^A-Z0-9-]/g, '')}-${when}.ndjson`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
