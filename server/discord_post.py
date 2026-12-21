@@ -144,9 +144,13 @@ def main():
     except Exception as e:           # the extra section is optional: a failed stats call must not stop the post
         print("stats unavailable, posting without them:", e)
         stats = None
-    payload = build(fetch(), stats)
+    data = fetch()
+    if not data.get("ready"):        # the API has just started: a failure, so the service retries in a few minutes
+        print("the leaderboard is not ready yet")
+        sys.exit(0 if mode == "print" else 1)
+    payload = build(data, stats)
     if payload is None:
-        print("nothing to post (the leaderboard is not ready, or no app drivers are ranked yet)")
+        print("nothing to post: no app drivers are ranked yet")
         return
     if mode == "print":
         for e in payload["embeds"]:

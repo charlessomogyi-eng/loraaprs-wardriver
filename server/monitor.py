@@ -14,6 +14,8 @@ Settings come from /etc/loraaprs-wardriver.env:
                 (for report; with Cloudflare Email Service: smtp.mx.cloudflare.net, 465,
                  user api_token, password a Cloudflare API token with Email Sending: Edit)
   PUBLIC_HEALTH_URL  https://api.loraaprs.io/v1/health   (optional, checks the tunnel too)
+  DISCORD_LEADERBOARD_WEBHOOK  (optional) when set, the check also makes sure the weekly Discord post is healthy: its timer is
+                running, its last run did not fail, and Discord still accepts the webhook (a read-only look, nothing is posted)
   USAGE_IGNORE  your own callsigns, comma separated, without SSID (optional); left out of the
                 "app users" part of the report
 Python 3 standard library only.
@@ -26,6 +28,8 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -59,6 +63,52 @@ def http_json(url, timeout=10):
             return e.code, {}
     except (OSError, ValueError) as e:
         return None, {"error": str(e)}
+
+
+DISCORD_TIMER = "loraaprs-wardriver-discord.timer"
+DISCORD_SERVICE = "loraaprs-wardriver-discord.service"
+
+
+def discord_webhook_status(url):
+    """Ask Discord about the webhook (a GET only reads it, nothing is posted). Returns (HTTP code or None, error name or None).
+    A blip must not raise an alarm, so a temporary failure is tried twice; 401, 403 and 404 mean the webhook is gone."""
+    last = (None, "no answer")
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "loraaprs-wardriver-monitor"}), timeout=10) as r:
+                return r.status, None
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404):
+                return e.code, None
+            last = (e.code, None)
+        except OSError as e:
+            last = (None, type(e).__name__)
+        if attempt == 0:
+            time.sleep(3)
+    return last
+
+
+def discord_checks(s, hook):
+    """Fills s with the Discord post's state and adds a problem for each thing that is wrong. The webhook URL is a secret,
+    so it never goes into a problem line (those end up in emails and pings)."""
+    timer = service_state(DISCORD_TIMER)
+    s["services"][DISCORD_TIMER] = timer
+    if timer != "active":
+        s["problems"].append(f"Discord weekly post: its timer is {timer}, so nothing will be posted (sudo systemctl enable --now {DISCORD_TIMER})")
+    last = service_state(DISCORD_SERVICE)
+    s["discord_last_run"] = "FAILED" if last == "failed" else "ok"
+    if last == "failed":
+        s["problems"].append("Discord weekly post: the last run failed (sudo journalctl -u " + DISCORD_SERVICE + " -n 20)")
+    code, err = discord_webhook_status(hook)
+    if code == 200:
+        s["discord_webhook"] = "OK (HTTP 200)"
+    elif code in (401, 403, 404):
+        s["discord_webhook"] = f"REJECTED (HTTP {code})"
+        s["problems"].append(f"Discord webhook was rejected (HTTP {code}). It was probably deleted: make a new one in the channel's settings "
+                             "and update DISCORD_LEADERBOARD_WEBHOOK in /etc/loraaprs-wardriver.env")
+    else:
+        s["discord_webhook"] = f"UNREACHABLE ({'HTTP ' + str(code) if code else err})"
+        s["problems"].append(f"Discord is not reachable from this server ({'HTTP ' + str(code) if code else err}), so the weekly post would fail")
 
 
 def app_users(now):
@@ -120,6 +170,9 @@ def gather():
         s["api_public"] = code
         if code != 200:
             s["problems"].append(f"public API {url} answered {code}")
+    hook = os.environ.get("DISCORD_LEADERBOARD_WEBHOOK", "").strip()
+    if hook:
+        discord_checks(s, hook)
     try:
         s["app"] = app_users(now)
     except sqlite3.Error as e:      # the usage log is a side feature: note it, but it is not a server problem
@@ -135,7 +188,8 @@ def text(s):
     for k, label in [("last_packet", "Last packet"), ("packets_10min", "Packets, last 10 min"), ("packets_6h", "Packets, last 6 h"),
                      ("rf_6h", "Heard on RF by an iGate, last 6 h"), ("stations_6h", "Stations, last 6 h"), ("igates_6h", "iGates, last 6 h"),
                      ("db_mb", "Database (MB)"), ("disk_used_pct", "Disk used (%)"), ("disk_free_gb", "Disk free (GB)"),
-                     ("api_local", "API on the server (HTTP)"), ("api_public", "Public API (HTTP)")]:
+                     ("api_local", "API on the server (HTTP)"), ("api_public", "Public API (HTTP)"),
+                     ("discord_webhook", "Discord webhook"), ("discord_last_run", "Last weekly Discord post run")]:
         if k in s:
             lines.append(f"{label}: {s[k]}")
     lines.append("Load: " + " ".join(f"{x:.2f}" for x in s["load"]))

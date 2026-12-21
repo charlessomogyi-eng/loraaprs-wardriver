@@ -130,4 +130,10 @@ sudo systemctl start loraaprs-wardriver-discord.service
 sudo systemctl enable --now loraaprs-wardriver-discord.timer
 ```
 
+If it fails (Discord down, the API still starting), systemd retries it every 15 minutes, up to 3 more times. With
+`DISCORD_LEADERBOARD_WEBHOOK` set, the 5-minute health check (`monitor.py check`) also reports a problem, by email and
+Healthchecks.io, when the timer is not running, the last run failed, Discord cannot be reached from the server, or Discord rejects the
+webhook (for example because it was deleted). The webhook check only reads the webhook, it never posts, and the URL is never
+written into a report.
+
 Test: `python3 server/test_discord.py`.

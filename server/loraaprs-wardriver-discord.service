@@ -1,6 +1,8 @@
 [Unit]
 Description=LoRa APRS Wardriver: post the weekly leaderboard to Discord
 After=loraaprs-wardriver-api.service
+StartLimitIntervalSec=3h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
@@ -8,3 +10,7 @@ User=wardriver
 Group=wardriver
 EnvironmentFile=/etc/loraaprs-wardriver.env
 ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/discord_post.py post
+# A failed post (Discord hiccup, API still starting) is retried every 15 minutes, up to 3 more times; after that it stays
+# "failed" and the 5-minute health check reports it.
+Restart=on-failure
+RestartSec=15min

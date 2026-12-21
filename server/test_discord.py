@@ -54,3 +54,45 @@ assert D.send(D.build(data, stats)) == 204
 assert got["body"]["embeds"][0]["title"] == "LoRa APRS Wardriver Leaderboard" and len(got["body"]["embeds"]) == 2 and got["ua"].startswith("loraaprs"), got
 s.shutdown()
 print("all discord_post tests passed")
+
+# ---- monitor.py: the Discord checks (a fake Discord answers; systemctl is faked)
+import monitor as M
+M.time.sleep = lambda x: None                       # no waiting between the two tries
+answers = []
+class W(BaseHTTPRequestHandler):
+    def do_GET(self):
+        code = answers.pop(0) if answers else 200
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(b'{"id":"1","name":"leaderboard"}')
+    def log_message(self, *a): pass
+w = HTTPServer(("127.0.0.1", 8794), W); threading.Thread(target=w.serve_forever, daemon=True).start()
+HOOKURL = "http://127.0.0.1:8794/api/webhooks/123/SECRETTOKEN"
+def run(states, replies):
+    M.service_state = lambda name: states[name]
+    answers[:] = replies
+    s = {"services": {}, "problems": []}
+    M.discord_checks(s, HOOKURL)
+    return s
+ok = {M.DISCORD_TIMER: "active", M.DISCORD_SERVICE: "inactive"}
+s = run(ok, [200]); assert s["problems"] == [] and s["discord_webhook"].startswith("OK") and s["discord_last_run"] == "ok", s
+s = run(dict(ok, **{M.DISCORD_SERVICE: "activating"}), [200]); assert s["problems"] == [], s        # waiting to retry: not an alarm yet
+s = run(dict(ok, **{M.DISCORD_TIMER: "inactive"}), [200]); assert len(s["problems"]) == 1 and "timer is inactive" in s["problems"][0], s
+s = run(dict(ok, **{M.DISCORD_SERVICE: "failed"}), [200]); assert "last run failed" in s["problems"][0] and s["discord_last_run"] == "FAILED", s
+s = run(ok, [404]); assert len(s["problems"]) == 1 and "rejected (HTTP 404)" in s["problems"][0] and "deleted" in s["problems"][0], s
+assert answers == []                                 # a deleted webhook is definite: one look, no retry
+s = run(ok, [503, 200]); assert s["problems"] == [], s                                           # one blip is forgiven
+s = run(ok, [503, 502]); assert len(s["problems"]) == 1 and "not reachable" in s["problems"][0] and "HTTP 502" in s["problems"][0], s
+for x in run(ok, [404])["problems"] + run(ok, [503, 503])["problems"]:
+    assert "SECRETTOKEN" not in x and "http" not in x.lower().replace("(http ", ""), x               # the URL never reaches an email or ping
+w.shutdown()
+print("all monitor Discord tests passed")
+
+# ---- exit codes: "not ready" fails (so systemd retries), "no app drivers yet" does not
+def code(mode, data):
+    D.fetch = lambda url=None: data if url is None else {}
+    sys.argv = ["discord_post.py", mode]
+    try: D.main(); return 0
+    except SystemExit as e: return e.code
+assert code("post", {"ready": False}) == 1 and code("print", {"ready": False}) == 0
+assert code("post", {"ready": True, "days": 7, "app": {"stations": 0}}) == 0           # nothing to post is not a failure
+print("all exit code tests passed")
