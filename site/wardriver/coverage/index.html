@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131211">
+<title>LoRa APRS coverage map (beta) · loraaprs.io</title>
+<meta name="description" content="Where LoRa APRS stations have been heard on RF by an iGate, drawn from what APRS-IS shows. Free, no sign-in. Beta.">
+<link rel="canonical" href="https://loraaprs.io/wardriver/coverage/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="loraaprs.io">
+<meta property="og:title" content="LoRa APRS coverage map (beta)">
+<meta property="og:description" content="Where LoRa APRS stations have been heard on RF by an iGate, from what APRS-IS shows.">
+<meta property="og:url" content="https://loraaprs.io/wardriver/coverage/">
+<meta property="og:image" content="https://loraaprs.io/wardriver/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<style>
+  :root {
+    --bg:#131211; --bar:#1b1a19; --card:#2a2827; --line:#3a3735;
+    --text:#f1e8d8; --dim:#a39b8f; --faint:#6f6961;
+    --amber:#e08c1a; --green:#4fb06d; --blue:#5aa3e0;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         display:flex; flex-direction:column; overflow:hidden; }
+  a { color:var(--amber); }
+  button { font:inherit; color:inherit; }
+  .beta { display:block; background:#2a1f0c; color:var(--amber); border-bottom:2px solid var(--amber); text-align:center; font-weight:700;
+          font-size:13px; padding:6px 10px; }
+  header { background:var(--bar); border-bottom:1px solid var(--line); padding:8px 12px; padding-top:max(8px, env(safe-area-inset-top));
+           display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+  header h1 { font-size:16px; margin:0; flex:1 1 180px; }
+  header .back { text-decoration:none; font-weight:600; white-space:nowrap; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; }
+  .seg button { background:var(--card); border:0; padding:7px 12px; cursor:pointer; min-height:36px; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button[aria-pressed=true] { background:var(--amber); color:#1b1a19; font-weight:700; }
+  label.chk { display:inline-flex; align-items:center; gap:6px; min-height:36px; cursor:pointer; }
+  label.chk input { width:18px; height:18px; accent-color:var(--blue); }
+  #wrap { position:relative; flex:1; min-height:0; }
+  #map { position:absolute; inset:0; }
+  .card { position:absolute; left:10px; bottom:calc(10px + env(safe-area-inset-bottom)); max-width:min(380px, calc(100% - 20px)); background:#2a2827ee;
+          border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:13px; z-index:2; }
+  .card summary { cursor:pointer; font-weight:600; }
+  .card p { margin:6px 0 0; color:var(--dim); }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:6px; border:1px solid var(--green); }
+  #status { position:absolute; top:10px; left:10px; right:56px; z-index:2; pointer-events:none; display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+  #status div { background:#1b1a19ee; border:1px solid var(--line); border-radius:9px; padding:6px 10px; font-size:13px; pointer-events:auto; max-width:100%; }
+  #status .warn { border-color:var(--amber); color:var(--amber); }
+  #nomap { display:none; position:absolute; inset:0; align-items:center; justify-content:center; text-align:center; padding:24px; z-index:3; background:var(--bg); }
+  #nomap.on { display:flex; }
+  .maplibregl-popup-content { background:var(--card); color:var(--text); border-radius:10px; padding:10px 12px; font-size:13px; box-shadow:0 4px 16px #000a; }
+  .maplibregl-popup-tip { border-top-color:var(--card) !important; border-bottom-color:var(--card) !important; }
+  .maplibregl-popup-close-button { color:var(--dim); font-size:18px; }
+  .maplibregl-ctrl-attrib { background:rgba(27,26,25,.8) !important; color:var(--dim); }
+  .maplibregl-ctrl-attrib a { color:var(--dim) !important; }
+  .pop b { font-family:ui-monospace, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<a class="beta" href="/wardriver/">BETA: a first version built only from what APRS-IS shows. Feedback welcome.</a>
+<header>
+  <a class="back" href="/wardriver/">&lsaquo; Wardriver</a>
+  <h1>LoRa APRS coverage map</h1>
+  <span class="seg" role="group" aria-label="Time range">
+    <button type="button" data-days="7" aria-pressed="true">7 days</button>
+    <button type="button" data-days="30" aria-pressed="false">30 days</button>
+  </span>
+  <label class="chk"><input type="checkbox" id="showIg" checked> iGates</label>
+</header>
+<div id="wrap">
+  <div id="map"></div>
+  <div id="status" aria-live="polite"></div>
+  <details class="card" open id="legend">
+    <summary>What am I looking at?</summary>
+    <p><span class="sw" style="background:#4fb06d66"></span>A square (about 600 m) where an iGate heard a LoRa APRS station on RF and put it on APRS-IS with a position. A darker square means more stations were heard there.</p>
+    <p><span class="sw" style="background:var(--blue);border-color:#fff;border-radius:50%"></span>An iGate, at the position it beacons. Tap one for its numbers.</p>
+    <p><b>No square does not mean no coverage.</b> It only means nothing was reported there. Squares where a test was sent and not heard (red in the wardriver app) are not on this map, because nothing uploads them yet. Stations are counted, not named.</p>
+  </details>
+  <div id="nomap"><div><p><b>The map could not load.</b></p><p>It needs a connection to the map library. Reload the page, or try again in a minute.</p></div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script>
+'use strict';
+const API_BASE = 'https://api.loraaprs.io';
+const DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
+const $ = id => document.getElementById(id);
+const Z = 1 << 16;
+const SQUARE_FILL = ['step', ['get', 'n'], 0.3, 2, 0.5, 4, 0.75];
+
+let map = null, days = 7, data = null, showIg = true, popup = null, moveTimer = null, fetchedBox = null, seq = 0, fitted = false;
+
+function tileLon(x) { return x / Z * 360 - 180; }
+function tileLat(y) { const n = Math.PI * (1 - 2 * y / Z); return Math.atan(Math.sinh(n)) * 180 / Math.PI; }
+function squaresFC(tiles) {
+  return { type: 'FeatureCollection', features: tiles.map(r => {
+    const w = tileLon(r[0]), e = tileLon(r[0] + 1), n = tileLat(r[1]), s = tileLat(r[1] + 1);
+    return { type: 'Feature', properties: { n: r[2], g: r[3], d: r[4], last: r[5] },
+             geometry: { type: 'Polygon', coordinates: [[[w, n], [e, n], [e, s], [w, s], [w, n]]] } };
+  }) };
+}
+function igatesFC(list) {
+  return { type: 'FeatureCollection', features: list.map(g => ({ type: 'Feature',
+    properties: { call: g.call, squares: g.squares, packets: g.packets }, geometry: { type: 'Point', coordinates: [g.lon, g.lat] } })) };
+}
+const emptyFC = () => ({ type: 'FeatureCollection', features: [] });
+
+function ago(sec) {
+  const s = Math.max(0, Date.now() / 1000 - sec);
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' days ago';
+}
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+function say(lines) {                                  // the status box: plain text only
+  const box = $('status'); box.textContent = '';
+  for (const l of lines) box.appendChild(el('div', l.text, l.warn ? 'warn' : ''));
+}
+
+function showPopup(ll, nodes) {
+  if (popup) popup.remove();
+  const box = el('div', null, 'pop');
+  nodes.forEach(n => box.appendChild(n));
+  popup = new maplibregl.Popup({ closeButton: true, maxWidth: '260px' }).setLngLat(ll).setDOMContent(box).addTo(map);
+}
+
+function draw() {
+  if (!map || !map.getSource('squares')) return;
+  map.getSource('squares').setData(data ? squaresFC(data.tiles) : emptyFC());
+  map.getSource('igates').setData(data && showIg ? igatesFC(data.igates) : emptyFC());
+}
+
+function describe(d) {
+  const lines = [];
+  if (!d) return lines;
+  if (!d.ready) { lines.push({ text: 'The server is still working out the first map. Try again in a few minutes.', warn: true }); return lines; }
+  if (!d.squares) {
+    lines.push({ text: 'No squares yet for the last ' + d.days + ' days.', warn: true });
+    return lines;
+  }
+  const upd = new Date(d.updated);
+  let t = 'Last ' + d.days + ' days: ' + plural(d.squares, 'square', 'squares') + ', ' + plural(d.stations, 'station', 'stations') + ', '
+        + plural(d.igates.length, 'iGate', 'iGates') + '. Updated ' + upd.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
+  if (d.history_days < d.days) t += ' The server has only ' + d.history_days + ' days of history so far.';
+  lines.push({ text: t });
+  if (d.truncated) lines.push({ text: 'Showing the ' + d.tiles.length.toLocaleString() + ' busiest of ' + d.in_view.toLocaleString() + ' squares in view. Zoom in to see the rest.', warn: true });
+  return lines;
+}
+
+async function load(bbox) {
+  const my = ++seq;
+  let url = API_BASE + '/v1/coverage?days=' + days;
+  if (bbox) url += '&bbox=' + bbox.map(v => v.toFixed(4)).join(',');
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (my !== seq) return;                            // a newer request is in flight
+    data = d; fetchedBox = bbox;
+    draw(); say(describe(d));
+    if (!bbox && !fitted && d.ready && d.tiles.length) { fitTo(d); fitted = true; }
+  } catch (e) {
+    if (my !== seq) return;
+    say([{ text: 'Could not reach the server (' + e.message + '). Try again in a minute.', warn: true }]);
+  }
+}
+
+function fitTo(d) {
+  const pts = d.tiles.map(r => [tileLon(r[0] + 0.5), tileLat(r[1] + 0.5)]).concat(d.igates.map(g => [g.lon, g.lat]));
+  const b = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+  map.fitBounds(b, { padding: 50, maxZoom: 12, duration: 0 });
+}
+
+function viewBox() {
+  const b = map.getBounds();
+  const clampLat = v => Math.max(-84.9, Math.min(84.9, v));
+  const w = Math.max(-179.99, b.getWest()), e = Math.min(179.99, b.getEast());
+  return [w, clampLat(b.getSouth()), Math.max(e, w + 0.001), clampLat(b.getNorth())];
+}
+function inside(a, b) { return a && b && a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]; }
+
+function onMove() {                                    // a complete answer needs no more data; a cut-down or boxed one does
+  clearTimeout(moveTimer);
+  moveTimer = setTimeout(() => {
+    if (!data || !data.ready) return;
+    const v = viewBox();
+    if (data.truncated || (fetchedBox && !inside(fetchedBox, v))) load(v);
+  }, 450);
+}
+
+function addLayers() {
+  map.addSource('squares', { type: 'geojson', data: emptyFC() });
+  map.addSource('igates', { type: 'geojson', data: emptyFC() });
+  map.addLayer({ id: 'sq-fill', type: 'fill', source: 'squares', paint: { 'fill-color': '#4fb06d', 'fill-opacity': SQUARE_FILL } });
+  map.addLayer({ id: 'sq-line', type: 'line', source: 'squares', paint: { 'line-color': '#4fb06d', 'line-width': 1, 'line-opacity': 0.8 } });
+  map.addLayer({ id: 'ig', type: 'circle', source: 'igates', paint: {
+    'circle-radius': 7, 'circle-color': '#5aa3e0', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
+  map.on('click', e => {
+    const hit = map.queryRenderedFeatures(e.point, { layers: ['ig'] })[0];
+    if (hit) {
+      const p = hit.properties;
+      showPopup(hit.geometry.coordinates, [el('b', p.call), el('div', 'Heard stations on RF in ' + plural(+p.squares, 'square', 'squares') + ' (' + plural(+p.packets, 'packet', 'packets') + ') in this period.')]);
+      return;
+    }
+    const sq = map.queryRenderedFeatures(e.point, { layers: ['sq-fill'] })[0];
+    if (sq) {
+      const p = sq.properties;
+      showPopup(e.lngLat, [el('div', plural(+p.n, 'station', 'stations') + ' heard here by ' + plural(+p.g, 'iGate', 'iGates') + '.'),
+                           el('div', +p.d + ' of the packets were heard by an iGate directly, with no digipeater between.'),
+                           el('div', 'Last heard ' + ago(+p.last) + '.')]);
+    }
+  });
+  for (const l of ['ig', 'sq-fill']) {
+    map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
+  }
+  draw();
+}
+
+function start() {
+  if (!window.maplibregl) { $('nomap').classList.add('on'); return; }
+  try {
+    map = new maplibregl.Map({ container: 'map', style: DARK_STYLE, center: [-40, 30], zoom: 1.5, attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false });
+  } catch (e) { $('nomap').classList.add('on'); return; }
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+  map.on('style.load', addLayers);
+  map.on('moveend', onMove);
+  map.on('movestart', e => { if (e.originalEvent && innerWidth < 700) $('legend').open = false; });   // give the phone screen back once they start using the map
+  load(null);
+}
+
+for (const b of document.querySelectorAll('[data-days]')) b.onclick = () => {
+  days = +b.dataset.days;
+  for (const o of document.querySelectorAll('[data-days]')) o.setAttribute('aria-pressed', o === b ? 'true' : 'false');
+  data = null; draw(); say([{ text: 'Loading…' }]);
+  load(null);
+};
+$('showIg').onchange = e => { showIg = e.target.checked; draw(); };
+start();
+</script>
+</body>
+</html>

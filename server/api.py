@@ -13,6 +13,9 @@ Listens on 127.0.0.1 only; the public reaches it through a Cloudflare Tunnel
                                     who has been heard in the most map squares, farthest from an iGate and
                                     by the most iGates, over the last 7 or 30 days (optionally one grid square;
                                     with call, also that station's rank)
+  GET /v1/coverage?days=7&bbox=W,S,E,N
+                                    map squares (zoom 16) where an iGate heard a station on RF, over the last 7 or 30
+                                    days, and the iGates that did the hearing; bbox is optional
 """
 import contextlib
 import json
@@ -49,6 +52,10 @@ AIRBORNE_FT = 16000                 # a station that ever reports more than this
 MAX_AIR_REACH_KM = 900              # balloons see much farther: about 480 km to the horizon from 44,000 ft
 MAX_REACH_KM = 200                   # a longer "direct" hit is ignored as a likely error
 _board_cache, _board_lock = {}, threading.Lock()
+COVERAGE_TTL = {7: 900, 30: 3600}    # seconds between background refreshes of the coverage map data
+COVERAGE_MAX_TILES = 20000           # squares in one response; a request can narrow with bbox
+COVERAGE_MAX_IGATES = 500
+_cov_cache = {}
 _usage_lock = threading.Lock()
 
 
@@ -398,6 +405,128 @@ def board_refresher():
         time.sleep(60)
 
 
+# ---------------------------------------------------------------- coverage map
+def compute_coverage(days):
+    """Map squares (web-mercator zoom 16, about 600 m) where an iGate heard a station on RF, over the last `days`.
+
+    This is what APRS-IS shows, nothing more: a square exists only if a station was heard there and an iGate put it
+    on the internet with a position. A missing square means nothing was reported, not that there is no coverage.
+    Balloons and aircraft (altitude above AIRBORNE_FT) are left out, and so is a direct hit more than MAX_REACH_KM
+    from the iGate that heard it (a likely bad position). Callsigns of the stations heard are not published, only
+    counts; the iGates are listed with the position they beacon."""
+    now = datetime.now(timezone.utc)
+    start = iso(now - timedelta(days=days))
+    t0 = time.time()
+    tiles = {}                         # (x, y) -> [stations, iGates, direct hits, newest rx_utc]
+    ig_tiles, ig_packets = defaultdict(set), Counter()
+    stations = set()
+    igpos = {}
+    with db() as c:
+        oldest = c.execute("SELECT MIN(rx_utc) FROM packets").fetchone()[0]
+
+        def ig_position(call):
+            if call not in igpos:
+                r = c.execute("SELECT lat, lon FROM packets WHERE src=? AND lat IS NOT NULL ORDER BY rx_utc DESC LIMIT 1", (call,)).fetchone()
+                igpos[call] = (r[0], r[1]) if r else None
+            return igpos[call]
+
+        air = set()
+        for src, info in c.execute(
+                "SELECT src, info FROM packets WHERE rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL AND info LIKE '%/A=%'", (start,)):
+            m = ALT_RE.search(info or "")
+            if m and int(m.group(1)) > AIRBORNE_FT:
+                air.add(src)
+        for rx, src, path, ig, lat, lon in c.execute(
+                "SELECT rx_utc, src, path, igate, lat, lon FROM packets WHERE rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL", (start,)):
+            if src in air or abs(lat) > 85 or abs(lon) >= 180:
+                continue
+            used = [x for x in (path or "").split(",") if x.endswith("*") and not x.startswith(("TCPIP", "TCPXX"))]
+            if not used:                   # heard by the iGate directly
+                pos = ig_position(ig)
+                if pos and km_between(lat, lon, pos[0], pos[1]) > MAX_REACH_KM:
+                    continue
+            key = tile16(lat, lon)
+            t = tiles.get(key)
+            if t is None:
+                t = tiles[key] = [set(), set(), 0, rx]
+            t[0].add(src); t[1].add(ig)
+            if not used:
+                t[2] += 1
+            if rx > t[3]:
+                t[3] = rx
+            stations.add(src)
+            ig_tiles[ig].add(key); ig_packets[ig] += 1
+        igates = []
+        for ig, ts in sorted(ig_tiles.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:COVERAGE_MAX_IGATES]:
+            pos = ig_position(ig)
+            if pos and abs(pos[0]) <= 85 and abs(pos[1]) < 180:
+                igates.append({"call": ig, "lat": round(pos[0], 4), "lon": round(pos[1], 4),
+                               "squares": len(ts), "packets": ig_packets[ig]})
+    rows = [[x, y, len(v[0]), len(v[1]), v[2], int(parse_time(v[3], now).timestamp())] for (x, y), v in tiles.items()]
+    rows.sort(key=lambda r: (r[1], r[0]))
+    age_days = (now - parse_time(oldest, now)).total_seconds() / 86400 if oldest else 0
+    return {"days": days, "updated": iso(now), "history_days": round(min(age_days, days), 1), "zoom": 16,
+            "took_s": round(time.time() - t0, 2), "stations": len(stations), "squares": len(rows),
+            "columns": ["x", "y", "stations", "igates", "direct", "last"], "tiles": rows, "igates": igates}
+
+
+def refresh_coverage(days):
+    with _board_lock:                # shares the leaderboard's lock: one heavy computation at a time
+        hit = _cov_cache.get(days)
+        if hit and time.time() - hit[0] < COVERAGE_TTL[days] - 5:
+            return
+        _cov_cache[days] = (time.time(), compute_coverage(days))
+
+
+def coverage_refresher():
+    while True:
+        for d in BOARD_DAYS:
+            try:
+                refresh_coverage(d)
+            except Exception as e:   # a locked database or one bad row must not kill the thread
+                print("coverage refresh failed:", e, flush=True)
+            time.sleep(5)
+        time.sleep(60)
+
+
+def coverage(q):
+    try:
+        days = int((q.get("days", ["7"])[0] or "7"))
+    except ValueError:
+        days = 0
+    if days not in BOARD_DAYS:
+        return 400, {"error": "days must be 7 or 30"}
+    box = None
+    raw = (q.get("bbox", [""])[0] or "").strip()
+    if raw:
+        try:
+            w, s, e, n = (float(v) for v in raw.split(","))
+        except ValueError:
+            return 400, {"error": "bbox must be four numbers: west,south,east,north"}
+        if not (-180 <= w < e <= 180 and -85 <= s < n <= 85):
+            return 400, {"error": "bbox must be inside -180..180 and -85..85, west before east, south before north"}
+        x0, y1 = tile16(s, w)
+        x1, y0 = tile16(n, e)
+        box = (x0, y0, x1, y1)
+    hit = _cov_cache.get(days)
+    if not hit:
+        return 200, {"ready": False, "days": days}
+    data = hit[1]
+    tiles = data["tiles"]
+    if box:
+        tiles = [r for r in tiles if box[0] <= r[0] <= box[2] and box[1] <= r[1] <= box[3]]
+    shown = len(tiles)
+    truncated = shown > COVERAGE_MAX_TILES
+    if truncated:                    # keep the squares seen by the most stations, in map order
+        tiles = sorted(sorted(tiles, key=lambda r: (-r[2], -r[3], r[1], r[0]))[:COVERAGE_MAX_TILES], key=lambda r: (r[1], r[0]))
+    out = {k: v for k, v in data.items() if k != "tiles"}
+    out.update({"ready": True, "tiles": tiles, "in_view": shown, "truncated": truncated})
+    if box:
+        w, s, e, n = (float(v) for v in raw.split(","))
+        out["igates"] = [g for g in data["igates"] if w <= g["lon"] <= e and s <= g["lat"] <= n]
+    return 200, out
+
+
 def top_of(view, key, field, extra=None):
     rows = []
     for i, r in enumerate(view[key][:BOARD_TOP], 1):
@@ -494,6 +623,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(*stats(parse_qs(u.query)))
             elif u.path == "/v1/leaderboard":
                 self.reply(*leaderboard(parse_qs(u.query)))
+            elif u.path == "/v1/coverage":
+                self.reply(*coverage(parse_qs(u.query)))
             else:
                 self.reply(404, {"error": "not found"})
         except sqlite3.Error as e:
@@ -507,4 +638,5 @@ if __name__ == "__main__":
     print(f"{VERSION} on {HOST}:{PORT}, db {DB}", flush=True)
     threading.Thread(target=stats_refresher, daemon=True).start()
     threading.Thread(target=board_refresher, daemon=True).start()
+    threading.Thread(target=coverage_refresher, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

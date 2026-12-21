@@ -109,6 +109,19 @@ an iGate heard on RF are counted, and fixed stations are left out. `grid` limits
 `call` also returns that station's rank. The 7-day board refreshes every 30 minutes and the 30-day board every
 3 hours, in the background. The database keeps 30 days, so a board is only as long as the history.
 
+## Coverage map
+
+`GET /v1/coverage?days=7|30&bbox=W,S,E,N` returns the zoom-16 map squares where an iGate heard a station on RF,
+from the same stored packets, for the community map at `/wardriver/coverage/`. Each square has the number of distinct
+stations heard there, the number of iGates that heard them, how many packets were heard by an iGate directly (no
+digipeater in between) and when one was last heard. Callsigns of the stations are not returned; the iGates are, with
+the position each one beacons. Balloons and aircraft (altitude above 16,000 ft) and direct hits more than 200 km from
+the iGate that heard them are left out. A square exists only where something was reported, so a missing square is not
+evidence of no coverage. `bbox` is optional and narrows the answer to a view; one answer holds at most 20,000 squares
+(the ones with the most stations) and says `truncated` when it was cut. The 7-day data refreshes every 15 minutes and
+the 30-day data every hour, in the background, under the leaderboard's lock so only one heavy job runs at a time.
+Tests: `python3 server/test_coverage.py`.
+
 ## Weekly Discord post
 
 `discord_post.py` posts the 7-day app leaderboard to a Discord channel through a webhook: the top five among people who used the
