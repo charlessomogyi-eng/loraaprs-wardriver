@@ -90,7 +90,8 @@
   .mapbtns svg { width:22px; height:22px; }
   .mapbtns button.lbl-btn, #bMapNew { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; color:var(--text); }
   #bMapNew svg { width:18px; height:18px; }
-  #bMapNew .lbl { font-size:9px; letter-spacing:.05em; font-weight:700; }
+  #bMapNew .lbl { font-size:8.5px; line-height:1.15; letter-spacing:.03em; font-weight:700; }
+  .mapbtns button#bMapNew { height:56px; }
   .gpsbox { position:absolute; left:10px; top:10px; z-index:2; background:rgba(27,26,25,.92); border:1px solid var(--line);
             border-radius:10px; padding:6px 10px; font:600 13px var(--mono); color:var(--dim); }
   .gpsbox b { color:var(--text); }
@@ -217,7 +218,7 @@
     <div class="mapnote" id="mapnote">Basemap not available. Your beacons still plot.</div>
     <div class="mapbtns">
       <button id="bFollow" class="on" title="Follow my position" aria-label="Follow my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
-      <button id="bMapNew" title="New drive" aria-label="Save this drive and start a new one"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">NEW</span></button>
+      <button id="bMapNew" title="New drive" aria-label="Save this drive and start a new one"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">NEW<br>DRIVE</span></button>
       <button id="bLayers" title="Map style" aria-label="Map style"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
       <button id="bLegend" class="on" title="Legend" aria-label="Legend"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
     </div>
@@ -351,7 +352,7 @@
   <ol>
     <li><b>Get the tracker ready.</b> Power it on and let it get its own GPS fix. Turn its Bluetooth on (BLE, KISS). On a T-Deck that is <b>SET</b>, then <b>Bluetooth</b>, and the status changes from OFF to Waiting. It is off again after every restart.</li>
     <li><b>Free up the Bluetooth.</b> Close APRS Connect, APRSdroid or any other app that connects to the tracker. It talks to one app at a time.</li>
-    <li><b>Start a clean drive.</b> On the <b>Map</b> tab tap <b>NEW</b> (the + button on the right), or open the <b>History</b> tab and tap <b>Start a new drive</b>, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
+    <li><b>Start a clean drive.</b> On the <b>Map</b> tab tap <b>NEW DRIVE</b> (the + button on the right), or open the <b>History</b> tab and tap <b>Start a new drive</b>, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
     <li><b>Connect.</b> Open the <b>Connect</b> tab. Type the tracker's callsign with SSID exactly as it beacons, tap <b>Connect</b> and pick the tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first. The first time, allow Location (choose Precise) and Nearby devices.</li>
     <li><b>Check three things before you roll.</b> On the Connect tab, <b>Bluetooth</b> says "connected to" your tracker's name and its dot is green. <b>GPS</b> shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). <b>Screen</b> says "will stay on". Put the phone on a mount, ideally charging.</li>
     <li><b>Drive with the Map tab open.</b> Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer, <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
@@ -577,7 +578,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20f';
+const APP_VERSION = 'beta 2026-12-20g';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
