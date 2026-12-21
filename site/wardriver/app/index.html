@@ -589,7 +589,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21a';
+const APP_VERSION = 'beta 2026-12-21b';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -1346,7 +1346,7 @@ async function loadLeaderboard() {
       return `<div class="note" style="margin-top:10px"><b style="color:var(--text)">${esc(me)}</b> ${mine.length ? mine.join(' · ') : 'is not ranked here yet. Drive a route and let an iGate hear you in at least 2 map squares.'}</div>`;
     };
     const a = d.app || { stations: 0, explorer: [], reach: [], igates: [], you: null };
-    html += `<h2 style="margin-top:14px">LoRa APRS War Driver Leader Board</h2><div class="note">People using this app with their callsign. Your recent drives count too, up to 30 days back.</div>`
+    html += `<h2 style="margin-top:14px">LoRa APRS Wardriver Leaderboard</h2><div class="note">People using this app with their callsign. Your recent drives count too, up to 30 days back.</div>`
       + (a.stations ? boards(a, 'you') + mineLine(a) : '<div class="note">Nobody is ranked yet. Open this app with your callsign, drive, and let an iGate hear you in at least 2 map squares. Be the first.</div>')
       + `<h2 style="margin-top:18px">All LoRa APRS stations</h2><div class="note">Every moving station an iGate hears, whether or not it uses this app.</div>`
       + boards(d, 'it') + mineLine(d)
