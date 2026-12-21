@@ -578,7 +578,7 @@ if (typeof module !== 'undefined') module.exports = { makeKissParser, ax25ToTnc2
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-20g';
+const APP_VERSION = 'beta 2026-12-20h';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
@@ -1284,7 +1284,7 @@ async function loadLeaderboard() {
       + boards(d, 'it') + mineLine(d)
       + (d.air && d.air.length ? `<h3>Balloons and aircraft <small>longest direct hit, from stations reporting over 16,000 ft</small></h3>${lbTable(d.air, r => kmFmt(r.value) + (r.reach_igate ? ' · ' + r.reach_igate : '') + (r.alt_ft ? ' · ' + num(r.alt_ft) + ' ft' : ''), me)}` : '');
     const young = d.history_days < d.days ? ` The server only has ${d.history_days} day${d.history_days === 1 ? '' : 's'} of history so far, so these boards are shorter than ${d.days} days.` : '';
-    html += `<div class="note" style="margin-top:10px">Only beacons that an iGate heard on RF and put on the internet count, so driving where no iGate hears you scores nothing. Stations that stay put are left out. Anything that reports over 16,000 ft is a balloon or aircraft and has its own list. Callsigns are not verified, so this is for fun. ${num(a.stations)} app user${a.stations === 1 ? "" : "s"} and ${num(d.stations)} stations ranked.${young} Updated ${esc(new Date(d.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.</div>`;
+    html += `<div class="note" style="margin-top:10px">Only beacons that an iGate heard on RF and put on the internet count, so driving where no iGate hears you scores nothing. Stations that stay put are left out. Anything that reports over 16,000 ft is a balloon or aircraft and has its own list. Distances are measured to the position each iGate beacons, and some iGates beacon a town-level position on purpose, so a distance can be off by a few km. Callsigns are not verified, so this is for fun. ${num(a.stations)} app user${a.stations === 1 ? "" : "s"} and ${num(d.stations)} stations ranked.${young} Updated ${esc(new Date(d.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.</div>`;
   }
   box.innerHTML = html + '</div></div>';
   for (const b of box.querySelectorAll('[data-lbd]')) b.onclick = () => { lbDays = +b.dataset.lbd; loadLeaderboard(); };
