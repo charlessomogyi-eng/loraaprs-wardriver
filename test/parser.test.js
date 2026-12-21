@@ -205,4 +205,48 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.ok(txs.every(e => Math.abs(e.fix.lat - 40.0) < 0.1 && Math.abs(e.fix.lon + 83.0) < 0.15));
 }
 
+// --- CSV and GPX exports ---
+{
+  const d = c.buildDemoSession();
+  const csv = c.toCsv(d), rows = csv.trim().split('\r\n');
+  const txs = d.events.filter(e => e.kind === 'tx');
+  assert.strictEqual(rows.length, txs.length + 1);               // a header and one row per beacon
+  assert.strictEqual(rows[0].split(',').length, 10);
+  assert.ok(rows.slice(1).every(r => r.split(',').length === 10));
+  const heard = txs.filter(e => c.beaconResult(e) === 'heard').length;
+  assert.strictEqual(rows.filter(r => r.includes(',heard,')).length, heard);
+  assert.ok(rows[1].startsWith('2026-01-01T15:00:00.000Z,'));
+  // cells that start like a formula are defused, and commas and quotes are quoted
+  const evil = { id: 'x', started: null, tracker: 'N0CALL-8', events: [{ t: 1, kind: 'tx', heard: true, echoes: [{ by: ['=cmd|x'], dt: 2500 }], igates: ['A,"B"'],
+    fix: { lat: 1, lon: 2, acc: 5, spd: 10, t: 1, age: 0 } }] };
+  const er = c.toCsv(evil).trim().split('\r\n')[1];
+  assert.ok(er.includes("'=cmd|x") && er.includes('"A,""B"""'), er);
+  assert.ok(er.includes(',36,') && er.endsWith(',2.5'), er);       // 10 m/s is 36 km/h; first repeat 2.5 s after the beacon
+  // a beacon with no position at all still gets a row, with empty position cells
+  assert.ok(c.toCsv({ events: [{ t: 5, kind: 'tx' }] }).trim().split('\r\n')[1].includes(',,,,,,pending,,,'));
+  const gpx = c.toGpx(d);
+  assert.ok(gpx.startsWith('<?xml') && gpx.includes('<gpx version="1.1"') && gpx.trim().endsWith('</gpx>'));
+  assert.strictEqual((gpx.match(/<wpt /g) || []).length, txs.length);
+  assert.ok((gpx.match(/<trkpt /g) || []).length >= txs.length);
+  assert.ok(gpx.includes('Heard by N0DEMO-10') && gpx.includes('Not heard'));
+  const g2 = c.toGpx({ tracker: 'A<B&"C', events: [{ t: 1, kind: 'tx', heard: false, fix: { lat: 1, lon: 2, acc: 5, spd: 1, t: 1, age: 0 } }] });
+  assert.ok(g2.includes('A&lt;B&amp;&quot;C') && !g2.includes('A<B'));
+  // well formed: every tag opened is closed (a quick check without an XML library)
+  assert.strictEqual((gpx.match(/<(wpt|trkpt|trk|trkseg|metadata)[ >]/g) || []).length, (gpx.match(/<\/(wpt|trkpt|trk|trkseg|metadata)>/g) || []).length);
+}
+
+// --- iGate matching: an iGate that changes only the comment still counts; a different position does not ---
+{
+  const b = { t: 1000000, body: '=3945.00N/08300.00W>Demo drive' };
+  const at = (ms, igate, info, rf = 1) => ({ rx_utc: new Date(1000000 + ms).toISOString(), igate, rf, info });
+  const m = c.matchIgates([b], [at(3000, 'W1ONE-10', b.body), at(4000, 'W1TWO-10', '=3945.00N/08300.00W>Demo drive SNR=7'),
+    at(5000, 'W1FAR-10', '=3946.00N/08300.00W>Demo drive'), at(6000, 'W1NOTRF-10', b.body, 0), at(500000, 'W1LATE-10', b.body)]);
+  assert.deepStrictEqual(m.get(b), ['W1ONE-10', 'W1TWO-10']);
+  assert.ok(c.samePayload('=/5L!!<*e7>7P[', '=/5L!!<*e7>7P[ extra'));     // same compressed position, longer comment
+  assert.ok(!c.samePayload('>status text', '>status text 2'));            // no position: only an exact match counts
+  // negative numbers in the CSV stay numbers
+  const neg = c.toCsv({ events: [{ t: 1, kind: 'tx', heard: false, fix: { lat: 40, lon: -83.5, acc: 5, spd: 1, t: 1, age: 0 } }] }).trim().split('\r\n')[1];
+  assert.ok(neg.includes(',-83.5,') && !neg.includes("'-"), neg);
+}
+
 console.log('all parser tests passed');

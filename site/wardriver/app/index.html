@@ -266,6 +266,11 @@
         <button class="btn sec" id="bExport">Export whole drive</button>
         <button class="btn sec" id="bNew">Start a new drive</button>
       </div>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="btn sec" id="bExportCsv">Spreadsheet (CSV)</button>
+        <button class="btn sec" id="bExportGpx">Map track (GPX)</button>
+      </div>
+      <p class="note" style="margin:8px 0 0">The CSV has one row per beacon with where it was sent and whether it was heard. The GPX holds the route and a pin for each beacon, for other mapping apps. "Export whole drive" is the full file that this app can open again.</p>
     </div>
     <h2>Saved drives</h2>
     <div id="hist"></div>
@@ -569,7 +574,7 @@ function toNdjson(session) {
   const head = { type: 'session', format: 'loraaprs-wardriver/1', id: session.id, started: session.started, tracker: session.tracker, app: session.app || null };
   // "result" is added for beacons so a reader of the file does not have to work it out: heard = a digipeater repeat was heard
   // or an iGate put the beacon on APRS-IS (the "heard" field alone only means a repeat was heard).
-  const result = e => e.kind !== 'tx' ? {} : { result: (e.heard === true || (e.igates && e.igates.length)) ? 'heard' : e.heard === false ? 'missed' : 'pending' };
+  const result = e => e.kind !== 'tx' ? {} : { result: beaconResult(e) };
   return [JSON.stringify(head), ...session.events.map(e => JSON.stringify(Object.assign({ type: 'event' }, e, result(e)))),
     ...(session.links || []).map(l => JSON.stringify(Object.assign({ type: 'link' }, l)))].join('\n') + '\n';
 }
@@ -589,19 +594,74 @@ function fromNdjson(text) {
 
 // Match APRS-IS hearings (from the server's /v1/heard) to own beacons by their info field.
 // A hearing counts if it arrived within windowMs after the beacon. Only RF-gated hearings count.
+// The copy an iGate uploaded is the same beacon when its payload is identical, or when only the comment differs: some LoRa iGates add signal
+// information to the comment, which changes the text but not the position, so the same position and symbol also counts.
+function samePayload(body, info) {
+  if (body === info) return true;
+  const a = parsePosition(body || ''), b = parsePosition(info || '');
+  return !!(a && b && a.lat === b.lat && a.lon === b.lon && a.table === b.table && a.symbol === b.symbol);
+}
 function matchIgates(beacons, packets, windowMs = 120000) {
   const out = new Map();
   for (const p of packets) {
     if (!p.rf || !p.igate) continue;
     const t = Date.parse(p.rx_utc);
     for (const b of beacons) {
-      if (b.body !== p.info || t < b.t - 5000 || t > b.t + windowMs) continue;
+      if (t < b.t - 5000 || t > b.t + windowMs || !samePayload(b.body, p.info)) continue;
       const list = out.get(b) || [];
       if (!list.includes(p.igate)) list.push(p.igate);
       out.set(b, list);
     }
   }
   return out;
+}
+
+// ---------- Other export formats: a spreadsheet (CSV) and a track plus waypoints (GPX) ----------
+// The result of one of our own beacons: heard = a digipeater repeat was heard or an iGate put it on APRS-IS; missed = neither; pending = still waiting.
+function beaconResult(e) { return (e.heard === true || (e.igates && e.igates.length)) ? 'heard' : e.heard === false ? 'missed' : 'pending'; }
+function csvCell(v) {
+  if (v == null) return '';
+  let t = String(v);
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t;   // a spreadsheet must not read text as a formula (numbers, such as a negative longitude, stay numbers)
+  return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+// One row per beacon of ours: when, where (the phone's GPS, or the tracker's own position when the phone's fix was stale), and what happened.
+function toCsv(session) {
+  const head = ['time_utc', 'latitude', 'longitude', 'position_from', 'gps_accuracy_m', 'speed_kmh', 'result', 'repeated_by', 'igates', 'first_repeat_after_s'];
+  const rows = [head];
+  for (const e of session.events) {
+    if (e.kind !== 'tx') continue;
+    const l = evLoc(e, Infinity), f = e.fix;
+    const by = [...new Set((e.echoes || []).flatMap(x => x.by || []))];
+    rows.push([new Date(e.t).toISOString(), l ? l.lat : '', l ? l.lon : '', l ? l.src : '', l && l.acc != null ? Math.round(l.acc) : '',
+      l && l.src === 'phone' && f && f.spd != null ? Math.round(f.spd * 3.6) : '', beaconResult(e), by.join(' '), (e.igates || []).join(' '),
+      e.echoes && e.echoes.length ? (Math.min(...e.echoes.map(x => x.dt)) / 1000).toFixed(1) : '']);
+  }
+  return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+const xmlEsc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// GPX 1.1: the route driven as a track, and each beacon as a waypoint named for what happened to it.
+function toGpx(session) {
+  const iso = t => new Date(t).toISOString();
+  const pts = [], wpts = [];
+  let n = 0;
+  for (const e of session.events) {
+    const l = evLoc(e, Infinity);
+    if (!l) continue;
+    pts.push(`<trkpt lat="${l.lat}" lon="${l.lon}"><time>${iso(e.t)}</time></trkpt>`);
+    if (e.kind !== 'tx') continue;
+    n++;
+    const r = beaconResult(e);
+    const by = [...new Set([...(e.echoes || []).flatMap(x => x.by || []), ...(e.igates || []).map(g => g + ' (iGate)')])];
+    const label = r === 'heard' ? 'Heard' : r === 'missed' ? 'Not heard' : 'Waiting';
+    wpts.push(`<wpt lat="${l.lat}" lon="${l.lon}"><time>${iso(e.t)}</time><name>${xmlEsc('#' + n + ' ' + label)}</name>` +
+      `<desc>${xmlEsc(by.length ? 'Heard by ' + by.join(', ') : label)}</desc></wpt>`);
+  }
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<gpx version="1.1" creator="LoRa APRS Wardriver (loraaprs.io/wardriver)" xmlns="http://www.topografix.com/GPX/1/1">\n' +
+    `<metadata><name>${xmlEsc('Wardrive ' + (session.tracker || ''))}</name><time>${iso(session.events.length ? session.events[0].t : Date.parse(session.started) || 0)}</time></metadata>\n` +
+    wpts.join('\n') + (wpts.length ? '\n' : '') +
+    `<trk><name>${xmlEsc('Drive ' + (session.tracker || ''))}</name><trkseg>\n${pts.join('\n')}\n</trkseg></trk>\n</gpx>\n`;
 }
 
 function hex(bytes) { return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' '); }
@@ -647,12 +707,12 @@ function buildDemoSession(startMs) {
   return { id: 'demo', started: new Date(t0).toISOString(), tracker: ME, app: 'demo', events, links: [], demo: true };
 }
 
-if (typeof module !== 'undefined') module.exports = { buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+if (typeof module !== 'undefined') module.exports = { samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21f';
+const APP_VERSION = 'beta 2026-12-21g';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -938,8 +998,14 @@ function startNewDrive() {
 }
 $('bNew').onclick = startNewDrive;
 $('bMapNew').onclick = startNewDrive;
-function exportSession(s) {
-  const blob = new Blob([toNdjson(s)], { type: 'application/x-ndjson' });
+const EXPORT_FORMATS = {
+  ndjson: { type: 'application/x-ndjson', make: toNdjson },
+  csv: { type: 'text/csv', make: toCsv },
+  gpx: { type: 'application/gpx+xml', make: toGpx },
+};
+function exportSession(s, fmt = 'ndjson') {
+  const f = EXPORT_FORMATS[fmt] || EXPORT_FORMATS.ndjson;
+  const blob = new Blob([f.make(s)], { type: f.type });
   const t0 = new Date(s.events.length ? s.events[0].t : Date.parse(s.started));
   const t1 = new Date(s.events.length ? s.events[s.events.length - 1].t : t0.getTime());
   const p = n => String(n).padStart(2, '0');
@@ -948,11 +1014,13 @@ function exportSession(s) {
   const when = `${ymd(t0)}-${hm(t0)}-to-${ymd(t1) === ymd(t0) ? '' : ymd(t1) + '-'}${hm(t1)}`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `wardrive-${(s.tracker || 'NOCALL').replace(/[^A-Z0-9-]/g, '')}-${when}.ndjson`;
+  a.download = `wardrive-${(s.tracker || 'NOCALL').replace(/[^A-Z0-9-]/g, '')}-${when}.${EXPORT_FORMATS[fmt] ? fmt : 'ndjson'}`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 $('bExport').onclick = () => exportSession(session);
+$('bExportCsv').onclick = () => exportSession(session, 'csv');
+$('bExportGpx').onclick = () => exportSession(session, 'gpx');
 $('bOpen').onclick = () => $('fileIn').click();
 $('fileIn').onchange = async () => {
   const f = $('fileIn').files[0]; if (!f) return;
