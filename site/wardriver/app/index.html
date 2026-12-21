@@ -222,7 +222,7 @@
     <div id="map"></div>
     <div class="nomap" id="nomap"><div><b>Map not loaded.</b><br>The map needs a data connection to load. Logging still works: beacons, echoes and GPS are saved and appear in Log.</div></div>
     <div class="gpsbox" id="gpsbox">GPS <b>—</b></div>
-    <div class="start" id="startCard"><b>New here?</b>Read the instructions before you drive. It takes a minute and covers what to turn on first.<div class="btnrow"><button class="btn" id="bStartHelp">INSTRUCTIONS</button><button class="btn sec" id="bStartClose">Close</button></div></div>
+    <div class="start" id="startCard"><b>New here?</b>Read the instructions before you drive. It takes a minute and covers what to turn on first.<div class="btnrow"><button class="btn" id="bStartHelp">INSTRUCTIONS</button><button class="btn sec" id="bStartDemo">See a demo drive</button><button class="btn sec" id="bStartClose">Close</button></div></div>
     <div class="mapnote" id="mapnote">Basemap not available. Your beacons still plot.</div>
     <div class="mapbtns">
       <button id="bFollow" class="on" title="Follow my position" aria-label="Follow my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
@@ -273,7 +273,7 @@
     <div class="card">
       <p class="note" style="margin-top:0">Open an exported drive (.ndjson, or an older .json export) to see it on the map and play it back.</p>
       <input type="file" id="fileIn" accept=".ndjson,.json,.txt,application/json" style="display:none">
-      <button class="btn sec" id="bOpen">Open file…</button>
+      <div class="btnrow"><button class="btn sec" id="bOpen">Open file…</button><button class="btn sec" id="bOpenDemo">See a demo drive</button></div>
     </div>
   </div></section>
 
@@ -290,6 +290,7 @@
   </div></section>
 
   <section class="pane" id="paneConn"><div class="pad">
+    <div class="note" style="margin:0 0 10px">No tracker with you? <a href="#" id="lnkDemo" style="color:var(--amber)">See a demo drive</a> to find out what the app shows.</div>
     <h2>Tracker</h2>
     <div class="card">
       <div class="field"><label for="call">Callsign</label><input type="text" id="call" placeholder="N0CALL-9" autocomplete="off" spellcheck="false"></div>
@@ -374,7 +375,7 @@
   </ol>
   <div class="note" style="margin-bottom:14px"><b style="color:var(--text)">Reading the result.</b> <b>Beacons</b> is how many your tracker sent, <b>Heard</b> and <b>Not heard</b> add up to it (minus any still waiting), and <b>Others</b> is other stations your tracker heard. Green means a digipeater repeat reached your tracker, or an iGate heard the beacon and put it on the internet (our server checks about every 30 seconds while you have a data connection). Red means neither. It does not prove nobody could hear you, and one pass with the tracker inside a car is a minimum, not your full range.</div>
   <div class="note" style="margin-bottom:14px">APRS is public: your beacons and their positions show on sites such as aprs.fi. Chrome on Android only; iPhones cannot use Web Bluetooth.</div>
-  <div class="btnrow"><button class="btn" id="bHowtoOk">Got it</button><a class="btn sec" href="/wardriver/" style="text-decoration:none">Full guide</a></div>
+  <div class="btnrow"><button class="btn" id="bHowtoOk">Got it</button><button class="btn sec" id="bHowtoDemo">See a demo drive</button><a class="btn sec" href="/wardriver/" style="text-decoration:none">Full guide</a></div>
 </div></div>
 
 <nav id="nav">
@@ -605,12 +606,53 @@ function matchIgates(beacons, packets, windowMs = 120000) {
 
 function hex(bytes) { return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' '); }
 
-if (typeof module !== 'undefined') module.exports = { evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+// ---------- Demo drive: made-up sample data so anyone can see the app working without a tracker ----------
+// Everything here is invented: the callsigns, the place and the radio results. Nothing is a real station or a real drive.
+function buildDemoSession(startMs) {
+  const t0 = startMs == null ? Date.UTC(2026, 0, 1, 15, 0, 0) : startMs;
+  let seed = 20260101;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const HOME = { lat: 40.0, lon: -83.0 };                       // an arbitrary spot in a flat suburban area
+  const toLL = (x, y) => ({ lat: HOME.lat + y / 111320, lon: HOME.lon + x / (111320 * Math.cos(HOME.lat * Math.PI / 180)) });
+  const route = [[0, 0], [2500, 0], [5000, 1500], [6000, 4500], [3500, 6500], [1000, 4000], [0, 1500], [0, 0]];
+  const segs = []; let total = 0;
+  for (let i = 1; i < route.length; i++) { const d = Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]); segs.push([route[i - 1], route[i], d, total]); total += d; }
+  const at = m => { const g = segs.find(x => m <= x[3] + x[2]) || segs[segs.length - 1]; const f = Math.min(1, (m - g[3]) / g[2]);
+    return { x: g[0][0] + (g[1][0] - g[0][0]) * f, y: g[0][1] + (g[1][1] - g[0][1]) * f, hdg: Math.round((Math.atan2(g[1][0] - g[0][0], g[1][1] - g[0][1]) * 180 / Math.PI + 360) % 360) }; };
+  const ME = 'N0DEMO-8', DIGI = 'N0DEMO-10', GATE = 'N0DEMO-5';
+  const DIGI_AT = { x: 150, y: 150 };
+  const events = [];
+  const step = 340, beaconMs = 45000;                           // about 8 m/s, one beacon every 45 s
+  for (let m = 0, n = 0; m <= total; m += step, n++) {
+    const p = at(m), t = t0 + n * beaconMs, ll = toLL(p.x, p.y);
+    const d = Math.hypot(p.x - DIGI_AT.x, p.y - DIGI_AT.y);
+    const digiHeard = d < 1400 ? rnd() < 0.9 : d < 2200 ? rnd() < 0.45 : false;
+    const gated = d < 3400 ? rnd() < 0.7 : d < 5000 ? rnd() < 0.15 : false;
+    const body = '=' + ll.lat.toFixed(4) + 'N/' + Math.abs(ll.lon).toFixed(4) + 'W>Demo drive';
+    const fix = { lat: +ll.lat.toFixed(6), lon: +ll.lon.toFixed(6), acc: 5, spd: 8, hdg: p.hdg, t: t - 700, age: 700 };
+    const pos = { lat: fix.lat, lon: fix.lon, table: '/', symbol: '>', compressed: false };
+    const tx = { t, kind: 'tx', raw: ME + '>APLVGL,WIDE1-1,WIDE2-1:' + body, fix, pos, body };
+    if (digiHeard) {
+      tx.heard = true; tx.echoes = [{ by: [DIGI], rxt: null, dt: 3200 }];
+      events.push(tx);
+      events.push({ t: t + 3200, kind: 'echo', raw: ME + '>APLVGL,' + DIGI + '*,WIDE2-1:' + body, fix: Object.assign({}, fix, { t: t + 2500, age: 700 }), pos, by: [DIGI], matched: t });
+    } else { tx.heard = false; events.push(tx); }
+    if (gated) tx.igates = [GATE];
+    if (n === 12 || n === 30 || n === 44) {                     // a few other stations heard along the way
+      const o = toLL(p.x + 400, p.y - 300), who = ['N0TEST-7', 'N0DEMO-3', 'N0TEST-9'][[12, 30, 44].indexOf(n)];
+      events.push({ t: t + 20000, kind: 'rx', raw: who + '>APLRG1,WIDE1-1:=' + o.lat.toFixed(4) + 'N/' + Math.abs(o.lon).toFixed(4) + 'W>', fix: Object.assign({}, fix, { t: t + 19300 }), pos: { lat: +o.lat.toFixed(6), lon: +o.lon.toFixed(6), table: '/', symbol: '>', compressed: false }, by: [] });
+    }
+  }
+  events.sort((a, b) => a.t - b.t);
+  return { id: 'demo', started: new Date(t0).toISOString(), tracker: ME, app: 'demo', events, links: [], demo: true };
+}
+
+if (typeof module !== 'undefined') module.exports = { buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21d';
+const APP_VERSION = 'beta 2026-12-21e';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -937,6 +979,13 @@ function closeView() {
   render();
 }
 $('backLive').onclick = closeView;
+// A made-up sample drive (no tracker needed). It opens in the same viewer as a saved drive, so Play works too.
+function showDemo() {
+  showHowto(false); hideStartCard();
+  try { localStorage.setItem(HOWTO_KEY, '1'); } catch (e) {}
+  openView(buildDemoSession(), 'Demo drive (made-up sample data)');
+}
+$('bStartDemo').onclick = showDemo; $('bHowtoDemo').onclick = showDemo; $('bOpenDemo').onclick = showDemo; $('lnkDemo').onclick = ev => { ev.preventDefault(); showDemo(); };
 function stopPlay() { if (playTimer) clearInterval(playTimer); playTimer = null; $('bPlay').textContent = 'Play'; }
 $('bPlay').onclick = () => {
   if (!view) return;

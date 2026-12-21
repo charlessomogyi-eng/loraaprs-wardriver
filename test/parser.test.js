@@ -181,4 +181,28 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.strictEqual(old.events.length, 1); assert.strictEqual(old.links, undefined);
 }
 
+// --- demo drive: made-up sample data, deterministic, and a mix of green and red ---
+{
+  const d = c.buildDemoSession(), d2 = c.buildDemoSession();
+  assert.deepStrictEqual(d, d2);                                 // same every time
+  const txs = d.events.filter(e => e.kind === 'tx');
+  const green = txs.filter(e => e.heard === true || (e.igates && e.igates.length));
+  assert.ok(txs.length >= 40 && txs.length <= 100, 'beacon count ' + txs.length);
+  assert.ok(green.length >= 10 && green.length < txs.length - 10, 'a mix of heard and not heard: ' + green.length + '/' + txs.length);
+  assert.ok(txs.some(e => e.heard === false && e.igates && e.igates.length), 'has iGate-only beacons');
+  assert.ok(d.events.some(e => e.kind === 'rx'), 'has other stations');
+  // every echo matches a beacon, every beacon has a fresh phone fix, callsigns are the made-up ones
+  for (const e of d.events.filter(e => e.kind === 'echo')) assert.ok(txs.some(x => x.t === e.matched));
+  for (const e of txs) assert.strictEqual(c.evLoc(e).src, 'phone');
+  assert.ok(txs.every(e => /^N0DEMO-8>/.test(e.raw)));
+  // it survives the export and import round trip and gives the same squares
+  const back = c.fromNdjson(c.toNdjson(d));
+  assert.strictEqual(back.events.length, d.events.length);
+  assert.strictEqual(c.summarizeCells(back.events).length, c.summarizeCells(d.events).length);
+  const cells = c.summarizeCells(d.events);
+  assert.ok(cells.some(x => x.state === 'heard') && cells.some(x => x.state === 'missed'));
+  // nowhere near any real station: the demo sits at one fixed made-up spot
+  assert.ok(txs.every(e => Math.abs(e.fix.lat - 40.0) < 0.1 && Math.abs(e.fix.lon + 83.0) < 0.15));
+}
+
 console.log('all parser tests passed');
