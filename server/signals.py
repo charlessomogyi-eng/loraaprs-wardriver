@@ -157,6 +157,7 @@ def session(login, filt, keep_days, stop=lambda: False):
             else:
                 raise NotOffered(HOST)
             n, last_commit, last_prune = 0, time.time(), 0
+            got, tell = 0, time.time() + 120             # packets received at all, and when to say so in the log
             while not stop():
                 head = f.read(4)
                 if len(head) < 4:
@@ -178,7 +179,13 @@ def session(login, filt, keep_days, stop=lambda: False):
                         p = dict(fields(val))
                         if p.get(1) == 1:
                             s.sendall(frame(PING, 24, field(1, 2) + field(2, p.get(2, 0)) + field(3, p.get(3, b""))))
+                    elif num == 26:                    # the answer to our filter
+                        p = dict(fields(val))
+                        if p.get(1) in (3, 4):
+                            ok = p[1] == 3
+                            opslog.event("signals", "info" if ok else "warn", f"filter {'active' if ok else 'refused'}: {p.get(3, b'').decode('utf-8', 'replace')}")
                     elif num == 25:
+                        got += 1
                         p = dict(fields(val))
                         if p.get(1) == 2 and 21 in p:
                             row = parse(p.get(2, b"").decode("utf-8", "replace"), p[21], p.get(22))
@@ -187,6 +194,9 @@ def session(login, filt, keep_days, stop=lambda: False):
                                 n += 1
                                 if n == 1:
                                     opslog.event("signals", "info", f"first signal value: {row[0]} heard by {row[1]}")
+                if time.time() > tell:
+                    tell = time.time() + 1800
+                    opslog.event("signals", "info", f"connected, {got} packets received, {n} with a signal value")
                 if time.time() - last_commit > 5:
                     db.commit()
                     last_commit = time.time()

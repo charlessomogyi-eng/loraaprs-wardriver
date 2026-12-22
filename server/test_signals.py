@@ -48,6 +48,7 @@ def server(sock, is2):
     seen["request"] = dict(S.fields(read()[22]))
     c.sendall(msg(4, S.field(23, S.field(1, 1))))
     seen["filter"] = dict(S.fields(read()[26]))
+    c.sendall(msg(7, S.field(26, S.field(1, 3) + S.field(2, 1) + S.field(3, "u/APL*"))))
     c.sendall(msg(5, S.field(24, S.field(1, 1) + S.field(2, 7) + S.field(3, b"xy"))))
     seen["pong"] = dict(S.fields(read()[24]))
     two = msg(6, packet(PK, -97.5, 8.25) + packet("N0CALL-8>APRT,qAR,W2GATE-10:=/bbbbbbbb>y"))     # the second has no signal value
@@ -72,6 +73,10 @@ assert seen["request"][1] == b"N0CALL-W2" and seen["filter"][3] == b"u/APL*" and
 assert seen["pong"] == {1: 2, 2: 7, 3: b"xy"}, seen
 rows = S.lookup("N0CALL-8", time.time() - 60, time.time() + 60)
 assert [(r[1], r[2], r[3], r[4]) for r in rows] == [("W1GATE-10", 1, -97.5, 8.2), ("W9GATE-10", 1, -120, -15)], rows
+
+import sqlite3
+logged = [r[0] for r in sqlite3.connect(os.environ["OPS_DB"]).execute("SELECT msg FROM events WHERE src='signals'")]
+assert "filter active: u/APL*" in logged, logged
 
 # joined to the packets of the ordinary feed
 db = L.open_db(os.environ["WARDRIVER_DB"]); now = datetime.now(timezone.utc)
