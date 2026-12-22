@@ -6,3 +6,6 @@ node_modules/
 config.local.*
 __pycache__/
 .DS_Store
+
+android/.gradle/
+android/**/build/

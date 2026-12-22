@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wardriver (test)</string>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#e08c1a</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">#131211</item>
+        <item name="android:navigationBarColor">#1b1a19</item>
+    </style>
+</resources>

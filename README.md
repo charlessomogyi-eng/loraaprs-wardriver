@@ -67,3 +67,9 @@ The phone screen must stay on: the page holds a Wake Lock, but browsers pause pa
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Android test app
+
+`android/` is a small Android app around the same phone page. It loads the page from loraaprs.io and gives it the phone's own Bluetooth and location through a
+foreground service, so recording is expected to continue with another app on top or the screen off. GitHub Actions builds it on every change and puts the test build on
+the [android-test release](https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/tag/android-test). Test builds are signed with a temporary test key.

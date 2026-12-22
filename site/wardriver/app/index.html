@@ -915,8 +915,10 @@ if (typeof module !== 'undefined') module.exports = { matchHearings, kmBetween, 
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22f';
+const APP_VERSION = 'beta 2026-12-22g';
 const API_BASE = 'https://api.loraaprs.io';
+// Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
+const NATIVE = window.WardriverNative || null;
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
 let startOff = false;
@@ -1016,23 +1018,28 @@ function showPane(p) {
 }
 
 // ---------- GPS ----------
-if ('geolocation' in navigator) {
-  navigator.geolocation.watchPosition(p => {
-    const c = p.coords;
-    lastFix = { lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6), acc: Math.round(c.accuracy), spd: c.speed, hdg: c.heading, t: p.timestamp };
+function gotFix(f) {
+    lastFix = f;
     const cls = lastFix.acc <= 25 ? 'ok' : lastFix.acc <= settings.acc ? 'warn' : 'bad';
     setDot(['dotGps', 'dotGps2'], cls);
     $('txtGps').textContent = '±' + lastFix.acc + 'm';
     $('gpsStatus').textContent = `GPS: fix ±${lastFix.acc} m` + (lastFix.acc > 500 ? '. That is only a rough location: allow Precise location for Chrome in Android settings.' : '');
-    const kmh = c.speed != null ? speedTxt(c.speed) : '';
+    const kmh = f.spd != null ? speedTxt(f.spd) : '';
     $('gpsbox').innerHTML = `GPS <b>±${lastFix.acc} m</b>${kmh ? ' · ' + kmh : ''}`;
     updateMe();
+}
+if (NATIVE) { /* fixes arrive through wdPoke */ }
+else if ('geolocation' in navigator) {
+  navigator.geolocation.watchPosition(p => {
+    const c = p.coords;
+    gotFix({ lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6), acc: Math.round(c.accuracy), spd: c.speed, hdg: c.heading, t: p.timestamp });
   }, e => { setDot(['dotGps', 'dotGps2'], 'bad'); $('txtGps').textContent = 'GPS'; $('gpsStatus').textContent = 'GPS: ' + e.message; dlog('gps-error', String(e.message).slice(0, 80)); },
   { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
 } else { setDot(['dotGps', 'dotGps2'], 'bad'); $('gpsStatus').textContent = 'GPS: not available'; }
 
 // ---------- screen wake lock ----------
 async function holdWake() {
+  if (NATIVE) { NATIVE.keepScreen(true); setWake('ok', 'will stay on, and it may be off: the app records in the background'); return; }
   try {
     wakeLock = await navigator.wakeLock.request('screen');
     setWake('ok', 'will stay on'); dlog('wake', 'held');
@@ -1075,7 +1082,7 @@ try {
   }).catch(() => {});
 } catch (e) { /* no battery information on this phone */ }
 const navEntry = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
-dlog('start', { v: APP_VERSION, visible: document.visibilityState, nav: navEntry.type || '', app: matchMedia('(display-mode: standalone)').matches, discarded: !!document.wasDiscarded, list: !!(navigator.bluetooth && navigator.bluetooth.getDevices) });
+dlog('start', { v: APP_VERSION, visible: document.visibilityState, nav: navEntry.type || '', app: matchMedia('(display-mode: standalone)').matches, native: NATIVE ? JSON.parse(NATIVE.info()).app : undefined, discarded: !!document.wasDiscarded, list: !!(navigator.bluetooth && navigator.bluetooth.getDevices) });
 
 let audio = null;
 function tones(list) {                                          // [frequency, start, length] in seconds; one audio context for the whole visit
@@ -1100,10 +1107,10 @@ function heardSound(e) { if (settings.beep === 'all' && Date.now() - e.t < 30000
 let textBuf = '';
 const kissFeed = makeKissParser(f => {
   const line = ax25ToTnc2(f);
-  if (line) handleTnc2(line); else { diag.bad++; record({ t: Date.now(), kind: 'bad', raw: '(not a valid AX.25 frame) ' + hex(f), fix: fixNow() }); }
+  if (line) handleTnc2(line); else { diag.bad++; record({ t: rx ? rx.t : Date.now(), kind: 'bad', raw: '(not a valid AX.25 frame) ' + hex(f), fix: fixNow() }); }
 });
-function onNotify(ev) {
-  const bytes = new Uint8Array(ev.target.value.buffer);
+function onNotify(ev) { gotBytes(new Uint8Array(ev.target.value.buffer)); }
+function gotBytes(bytes) {
   diag.bytes += bytes.length; if (!diag.firstBytes) diag.firstBytes = Date.now();
   if (mode === 'kiss') kissFeed(bytes);
   else {
@@ -1112,13 +1119,14 @@ function onNotify(ev) {
     let i; while ((i = textBuf.indexOf('\n')) >= 0) { const line = textBuf.slice(0, i).trim(); textBuf = textBuf.slice(i + 1); if (line) handleTnc2(line); }
   }
 }
-function fixNow() { return lastFix ? Object.assign({}, lastFix, { age: Date.now() - lastFix.t }) : null; }
+let rx = null;                 // in the Android app: when and where the packet being read arrived, which can be before the page got to see it
+function fixNow() { if (rx) return rx.fix ? Object.assign({}, rx.fix, { age: Math.max(0, rx.t - rx.fix.t) }) : null; return lastFix ? Object.assign({}, lastFix, { age: Date.now() - lastFix.t }) : null; }
 
 function handleTnc2(line) {
   const pkt = parseTnc2(line);
-  if (pkt) { diag.packets++; diag.lastPkt = Date.now(); } else diag.bad++;
+  if (pkt) { diag.packets++; diag.lastPkt = rx ? rx.t : Date.now(); } else diag.bad++;
   const kind = classify(pkt, myCall());
-  const ev = { t: Date.now(), kind, raw: line, fix: fixNow() };
+  const ev = { t: rx ? rx.t : Date.now(), kind, raw: line, fix: fixNow() };
   if (pkt) { const pos = parsePosition(pkt.info); if (pos) ev.pos = pos; }
   if (pkt && kind === 'echo') {
     ev.by = repeaters(pkt.path);
@@ -1379,16 +1387,16 @@ const EXPORT_FORMATS = {
 };
 function exportSession(s, fmt = 'ndjson') {
   const f = EXPORT_FORMATS[fmt] || EXPORT_FORMATS.ndjson;
-  const blob = new Blob([f.make(withDiag(s))], { type: f.type });
   const t0 = new Date(s.events.length ? s.events[0].t : Date.parse(s.started));
   const t1 = new Date(s.events.length ? s.events[s.events.length - 1].t : t0.getTime());
   const p = n => String(n).padStart(2, '0');
   const ymd = d => `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`, hm = d => `${p(d.getHours())}${p(d.getMinutes())}`;
   // the name carries the start and the end of the drive, so an export of the whole drive never looks like an earlier one
   const when = `${ymd(t0)}-${hm(t0)}-to-${ymd(t1) === ymd(t0) ? '' : ymd(t1) + '-'}${hm(t1)}`;
+  const text = f.make(withDiag(s)), name = `wardrive-${(s.tracker || 'NOCALL').replace(/[^A-Z0-9-]/g, '')}-${when}.${EXPORT_FORMATS[fmt] ? fmt : 'ndjson'}`;
+  if (NATIVE) { const err = NATIVE.save(name, f.type, text); toast(err ? 'Could not save the file: ' + err : 'Saved in your Download folder: ' + name); return; }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `wardrive-${(s.tracker || 'NOCALL').replace(/[^A-Z0-9-]/g, '')}-${when}.${EXPORT_FORMATS[fmt] ? fmt : 'ndjson'}`;
+  a.href = URL.createObjectURL(new Blob([text], { type: f.type })); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -1626,10 +1634,11 @@ $('bLegend').onclick = () => { settings.legend = !settings.legend; saveSettings(
 
 // ---------- Bluetooth ----------
 async function connect(all) {
-  if (!navigator.bluetooth) { toast('Web Bluetooth is not available here. Use Chrome on Android.'); return; }
+  if (!NATIVE && !navigator.bluetooth) { toast('Web Bluetooth is not available here. Use Chrome on Android.'); return; }
   if (!myCall()) { toast('Enter your tracker\'s callsign with SSID first, for example N0CALL-9.'); $('call').focus(); return; }
   try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {}
   diagReset(all);
+  if (NATIVE) { NATIVE.connect(!!all); return; }
   try {
     device = await navigator.bluetooth.requestDevice(all
       ? { acceptAllDevices: true, optionalServices: [KISS_SVC, NUS_SVC] }
@@ -1686,6 +1695,56 @@ async function onDisconnected() {
 // ---- Keeping the tracker link. The app remembers (for 6 hours) that a tracker should be connected. If the page is reloaded or
 // comes back from the background and the link is gone, it reconnects to the tracker Chrome already allowed, without the picker,
 // where this Chrome can list allowed devices. Where it cannot, the red strip under the BETA bar says so and one tap reconnects.
+// ---- Inside the Android app: the app holds the Bluetooth link and the location, also with the screen off or another app on top, and queues
+// what happens with its own time and place. wdPoke collects the queue; the app calls it when something is waiting, and a timer does too.
+const nat = { up: false, want: false };
+let natFixT = 0;
+function wdPoke() {
+  if (!NATIVE) return;
+  for (let round = 0; round < 50; round++) {
+    let list = []; try { list = JSON.parse(NATIVE.drain()); } catch (e) { dlog('error', 'native: ' + e.message); }
+    for (const e of list) try { nativeEvent(e); } catch (x) { dlog('error', 'native ' + e.k + ': ' + x.message); }
+    if (list.length < 500) break;
+  }
+  const f = JSON.parse(NATIVE.info()).fix;
+  if (f && f.t !== natFixT) { natFixT = f.t; gotFix(f); }
+}
+function nativeEvent(e) {
+  const who = e.name || 'tracker';
+  if (e.k === 'data') {
+    mode = e.svc; rx = { t: e.t, fix: e.fix };
+    try { gotBytes(Uint8Array.from(e.hex.match(/../g) || [], h => parseInt(h, 16))); } finally { rx = null; }
+    return;
+  }
+  if (e.k === 'log') { dlog('native', e.msg); return; }
+  if (e.k === 'connecting') { nat.want = true; linkTrying = true; setBt('warn', `connecting to ${who}…`, '…'); $('bConnect').disabled = true; }
+  if (e.k === 'connected') nativeUp(e, true);
+  if (e.k === 'lost' || e.k === 'failed') {
+    const was = nat.up; nat.up = linkReady = false; linkTrying = nat.want; diag.err = e.msg || '';
+    if (was) { beep(); diag.drops++; logLink('lost', e.msg); } else dlog('link', e.k + ': ' + e.msg);
+    if (nat.want) setBt('bad', 'LOST, reconnecting…', 'LOST'); else { setBt('bad', e.msg, 'BT'); toast(e.msg); }
+  }
+  if (e.k === 'closed') {
+    nat.up = nat.want = linkReady = linkTrying = false; want = null; saveWant(); NATIVE.keepScreen(false); setWake('', 'not held on');
+    setBt('', 'disconnected', 'BT'); logLink('disconnected', 'by user'); $('bConnect').disabled = false;
+  }
+  if (e.k === 'cancelled') setBt('', 'no tracker chosen', 'BT');
+  updateLinkBar();
+}
+function nativeUp(e, isNew) {
+  nat.up = nat.want = linkReady = true; linkTrying = false; mode = e.svc; textBuf = '';
+  diag.name = e.name; diag.svc = e.svc === 'kiss' ? 'KISS' : 'text (Nordic UART)';
+  setBt('ok', `connected to ${e.name || 'tracker'} (${e.svc === 'kiss' ? 'KISS' : 'text'})`, e.name || 'BT');
+  want = { t: Date.now(), name: e.name || '', id: '' }; saveWant(); $('bConnect').disabled = true; holdWake();
+  if (isNew) logLink('connected', (e.svc === 'kiss' ? 'KISS' : 'text') + ', Android app');
+}
+function startNative() {
+  if (!NATIVE) return;
+  const i = JSON.parse(NATIVE.info());
+  if (i.connected) nativeUp(i, false); else if (i.want) nat.want = linkTrying = true; else { want = null; saveWant(); }   // the app may have kept the link while the page was gone
+  setInterval(wdPoke, 1000); wdPoke(); updateLinkBar();
+  $('ver').textContent += ', Android app ' + i.app;
+}
 const WANT_KEY = 'lora-wardrive-want-link-v1', WANT_MAX_MS = 6 * 3600 * 1000;
 let want = null, stoppedAt = 0, linkReady = false, linkTrying = false, lastAutoTry = 0, noListLogged = false, retryLogged = false, wantBeat = 0;
 // Up means connected and listening. A link that connected but could not be opened does not count.
@@ -1699,7 +1758,7 @@ function updateLinkBar() {
   if (st.show) { el.textContent = st.text; el.classList.toggle('bad', st.level === 'bad'); }
 }
 async function autoReconnect(why) {
-  if (!want || linkTrying || linkUp() || userDisconnect || !navigator.bluetooth) return false;
+  if (NATIVE || !want || linkTrying || linkUp() || userDisconnect || !navigator.bluetooth) return false;      // the Android app reconnects by itself
   if (!navigator.bluetooth.getDevices) { if (!noListLogged) { noListLogged = true; dlog('reconnect', 'this Chrome cannot list allowed devices'); } return false; }
   const note = m => { if (why !== 'retry' || !retryLogged) dlog('reconnect', m + ' (' + why + ')'); if (why === 'retry') retryLogged = true; };   // a tracker left off must not fill the log
   lastAutoTry = Date.now(); linkTrying = true; updateLinkBar();
@@ -1719,7 +1778,7 @@ async function autoReconnect(why) {
   } catch (e) { note('error: ' + errText(e).slice(0, 80)); return false; }
   finally { lastAutoTry = Date.now(); linkTrying = false; if (want && !linkUp()) setBt('bad', 'lost. Tap Connect.', 'LOST'); else if (!want) setBt('', 'disconnected', 'BT'); updateLinkBar(); }
 }
-$('linkBar').onclick = () => startConnect(false);
+$('linkBar').onclick = () => { if (NATIVE && nat.want) NATIVE.retry(); else startConnect(false); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && want && !linkUp()) autoReconnect('page came back'); });
 setInterval(() => {
   if (want && linkUp()) { want.t = Date.now(); if (++wantBeat % 5 === 0) saveWant(); }
@@ -1728,7 +1787,7 @@ setInterval(() => {
 }, 2000);
 if (want) { updateLinkBar(); setTimeout(() => autoReconnect('page start'), 1500); }
 // The Tracker data line: is anything arriving over the Bluetooth link, and can it be read as APRS?
-function linkConnected() { return !!(device && device.gatt && device.gatt.connected); }
+function linkConnected() { return NATIVE ? nat.up : !!(device && device.gatt && device.gatt.connected); }
 function updateLink() {
   let cls = '', txt;
   if (!linkConnected()) txt = 'not connected';
@@ -1743,7 +1802,7 @@ setInterval(updateLink, 1000);
 // Reconnecting after a long gap (a stop, a store visit, another day): ask whether this is the same drive.
 function startConnect(all) {
   const last = session.events.length ? session.events[session.events.length - 1].t : 0;
-  if (!navigator.bluetooth || !myCall() || !last || Date.now() - last <= ASK_AFTER_MS || Date.now() - lastAnswer <= ASK_AFTER_MS) { connect(all); return; }
+  if ((!NATIVE && !navigator.bluetooth) || !myCall() || !last || Date.now() - last <= ASK_AFTER_MS || Date.now() - lastAnswer <= ASK_AFTER_MS) { connect(all); return; }
   showAsk(Date.now(), last, () => connect(all));
 }
 $('bConnect').onclick = () => startConnect(false);
@@ -1756,6 +1815,7 @@ $('driveAsk').onclick = ev => { if (ev.target === $('driveAsk')) finishAsk(false
 // ignore a late report so it is not taken for a lost link.
 let manualDisconnectAt = 0;
 $('bDisconnect').onclick = () => {
+  if (NATIVE) { NATIVE.disconnect(); return; }
   userDisconnect = true;
   const live = !!(device && device.gatt && device.gatt.connected);
   if (live) { try { device.gatt.disconnect(); } catch (e) {} }
@@ -2085,6 +2145,7 @@ $('bReport').href = $('betaBar').href = $('bugLink').href;
 initMap();
 applyColors();
 render();
+startNative();
 if (!myCall()) showPane('Conn');
 try { if (!localStorage.getItem(HOWTO_KEY)) showHowto(true); } catch (e) { showHowto(true); }
 </script>
