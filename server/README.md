@@ -65,7 +65,7 @@ USAGE_IGNORE=N0CALL
 
 `USAGE_IGNORE` (optional) lists your own callsigns without SSID, comma separated. The API keeps a small
 usage log (`usage.db` next to the packet database) of the callsigns the phone page asks about: callsign,
-first and last time seen, days seen and a request count, with no IP address and no position. The emailed
+first and last time seen, days seen and a request count, with no IP address and no position (the operations log below also keeps each request for 14 days). The emailed
 report lists the callsigns active in the last 24 hours, marks new ones, and puts "new app user" in the
 subject when one appears. Your own callsigns, if listed in `USAGE_IGNORE`, are left out.
 

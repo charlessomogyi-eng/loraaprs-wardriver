@@ -345,7 +345,7 @@
     </div>
     <h2>Privacy</h2>
     <div class="card note">
-      APRS is public. Every beacon your tracker sends carries its position, and any iGate that hears it puts it on the internet, where sites such as aprs.fi show it. This page does not upload your drive: it stays on this phone until you export it. To show which iGates heard you, the page asks our server about your tracker's callsign, and the server keeps a short usage log of callsign, first and last time seen and a request count. It does not store your position or your IP address.
+      APRS is public. Every beacon your tracker sends carries its position, and any iGate that hears it puts it on the internet, where sites such as aprs.fi show it. This page does not upload your drive: it stays on this phone until you export it. To show which iGates heard you, the page asks our server about your tracker's callsign, and the server keeps a short usage log of callsign, first and last time seen and a request count, and for 14 days a troubleshooting log of each request (time, the callsign asked about and how many packets came back). It does not store your position or your IP address.
     </div>
     <h2>About</h2>
     <div class="card note">
@@ -770,7 +770,7 @@ if (typeof module !== 'undefined') module.exports = { lateLogged, beaconFrom, re
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22b';
+const APP_VERSION = 'beta 2026-12-22c';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
