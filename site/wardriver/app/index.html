@@ -340,12 +340,12 @@
     </div>
     <h2>Before you drive</h2>
     <div class="card note">
-      <b>Chrome on Android only.</b> iPhones cannot use Web Bluetooth.<br>
-      <b>Trackers.</b> Built for the LILYGO T-Deck Plus with the F4MLV firmware. A tracker on CA2RXU firmware, set to Bluetooth LE and KISS, also connects. Other Bluetooth radios, such as Meshtastic and MeshCore nodes, can appear in Chrome's list but are not LoRa APRS trackers and will not work here.<br>
+      <span class="webonly"><b>Chrome on Android only.</b> iPhones cannot use Web Bluetooth.<br></span>
+      <b>Trackers.</b> Built for the LILYGO T-Deck Plus with the F4MLV firmware. A tracker on CA2RXU firmware, set to Bluetooth LE and KISS, also connects. Other Bluetooth radios, such as Meshtastic and MeshCore nodes, can appear in the list but are not LoRa APRS trackers and will not work here.<br>
       <b>Turn Bluetooth on at the tracker.</b> On some trackers (the F4MLV T-Deck build, for one) it is off after every restart.<br>
       <b>Close other apps using the tracker's Bluetooth</b> (APRS Connect, APRSdroid). Only one can connect at a time.<br>
-      <b>First time:</b> Chrome asks for your location (choose Precise) and for "Nearby devices". Allow both.<br>
-      <b>Keep this screen on.</b> Phones pause web pages when the screen turns off.
+      <b>First time:</b> your phone asks for your location (choose Precise) and for "Nearby devices". Allow both.<br>
+      <span class="webonly"><b>Keep this screen on.</b> Phones pause web pages when the screen turns off.</span>
       <div class="btnrow" style="margin-top:12px"><button class="btn sec" id="bHowtoOpen">Step-by-step instructions</button></div>
     </div>
   </div></section>
@@ -399,12 +399,12 @@
 
 <div class="howto" id="howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle"><div class="sheet">
   <h3 id="howtoTitle">Your first drive, step by step</h3>
-  <div class="note">Your tracker sends the beacons, your phone records them, and this page shows where they were heard. Do steps 1 to 5 <b>before you start moving</b>. You can scroll this sheet, and you can bring it back any time with the <b style="color:var(--amber)">?</b> button at the top right. It is a beta: report anything odd with the <b style="color:var(--amber)">!</b> button.</div>
+  <div class="note">Your tracker sends the beacons, your phone records them, and this page shows where they were heard. Do steps 1 to 5 <b>before you start moving</b>. You can scroll this sheet, and you can bring it back any time with the <b style="color:var(--amber)">HELP</b> button at the top right. It is a beta: report anything odd with the <b style="color:var(--amber)">!</b> button.</div>
   <ol>
     <li><b>Get the tracker ready.</b> Power it on and let it get its own GPS fix. Turn its Bluetooth on (BLE, KISS). On a T-Deck that is <b>SET</b>, then <b>Bluetooth</b>, and the status changes from OFF to Waiting. It is off again after every restart.</li>
     <li><b>Free up the Bluetooth.</b> Close APRS Connect, APRSdroid or any other app that connects to the tracker. It talks to one app at a time.</li>
     <li><b>Start a clean drive.</b> On the <b>Map</b> tab tap <b>NEW DRIVE</b> (the + button on the right), or open the <b>History</b> tab and tap <b>Start a new drive</b>, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
-    <li><b>Connect.</b> Open the <b>Connect</b> tab. Type the tracker's callsign with SSID exactly as it beacons, tap <b>Connect</b> and pick the tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first. The first time, allow Location (choose Precise) and Nearby devices.</li>
+    <li><b>Connect.</b> Open the <b>Connect</b> tab. Type the tracker's callsign with SSID exactly as it beacons, tap <b>Connect</b> and pick the tracker in the list. Do not pair it in Android's Bluetooth settings first. The first time, allow Location (choose Precise) and Nearby devices.</li>
     <li><b>Check three things before you roll.</b> On the Connect tab, <b>Bluetooth</b> says "connected to" your tracker's name and its dot is green. <b>GPS</b> shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). <b>Screen</b> says "will stay on". Put the phone on a mount, ideally charging.</li>
     <li><b>Drive with the Map tab open.</b> Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer (it stays amber while you have no data connection, and catches up later), <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
     <li><b>Leave the phone alone while you move.</b> If Bluetooth drops, the phone beeps and the page retries by itself for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap <b>Connect</b> again. If it will not come back, check the Bluetooth switch on the tracker.</li>
@@ -412,7 +412,7 @@
     <li><b>Save and review your drive.</b> Open the <b>History</b> tab. The <b>This drive</b> card shows your totals. Tap <b>Export whole drive</b> to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. Keep it or send it for review. <b>Start a new drive</b> saves this one under <b>Saved drives</b> and begins a clear one. On a saved drive, <b>View</b> shows it on the map and plays it back, <b>Export</b> saves its file, and <b>Delete</b> removes it. <b>Open file…</b> brings an exported file back. Drives live only on this phone, so export the ones you want to keep.</li>
   </ol>
   <div class="note" style="margin-bottom:14px"><b style="color:var(--text)">Reading the result.</b> <b>Beacons</b> is how many your tracker sent, <b>Heard</b> and <b>Not heard</b> add up to it (minus any still waiting), and <b>Others</b> is other stations your tracker heard. Green means a digipeater repeat reached your tracker, or an iGate heard the beacon and put it on the internet (our server checks about every 30 seconds while you have a data connection). Red means neither. It does not prove nobody could hear you, and one pass with the tracker inside a car is a minimum, not your full range.</div>
-  <div class="note" style="margin-bottom:14px">APRS is public: your beacons and their positions show on sites such as aprs.fi. Chrome on Android only; iPhones cannot use Web Bluetooth.</div>
+  <div class="note" style="margin-bottom:14px">APRS is public: your beacons and their positions show on sites such as aprs.fi. <span class="webonly">Chrome on Android only; iPhones cannot use Web Bluetooth.</span></div>
   <div class="btnrow"><button class="btn" id="bHowtoOk">Got it</button><button class="btn sec" id="bHowtoDemo">See a demo drive</button><a class="btn sec" href="/wardriver/" style="text-decoration:none">Full guide</a></div>
 </div></div>
 
@@ -915,7 +915,7 @@ if (typeof module !== 'undefined') module.exports = { matchHearings, kmBetween, 
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22g';
+const APP_VERSION = 'beta 2026-12-22h';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1294,7 +1294,7 @@ function renderCompare() {
 for (const [id, k] of [['cmpA', 'a'], ['cmpB', 'b'], ['cmpRef', 'ref']]) $(id).onchange = () => { cmp[k] = $(id).value; renderCompare(); };
 function renderHistory() {
   const used = Math.round(((localStorage.getItem(HIST_KEY) || '').length + (localStorage.getItem(CUR_KEY) || '').length) / 52428.8);
-  $('histUse').textContent = drives.length ? `${drives.length} saved, using about ${used}% of the space Chrome gives this page.` + (used > 80 ? ' Export and delete old drives soon.' : '') : '';
+  $('histUse').textContent = drives.length ? `${drives.length} saved, using about ${used}% of the space this page can use.` + (used > 80 ? ' Export and delete old drives soon.' : '') : '';
   const cs = sessionSummary(session);
   $('bExport').textContent = `Export whole drive (${cs.c.tx} beacon${cs.c.tx === 1 ? '' : 's'})`;
   $('curInfo').innerHTML = `<b>${esc(cs.label)}</b><br>${cs.c.tx} beacons · ${cs.c.heard} heard · ${cs.c.missed} not heard · ${cs.c.rx} others · ${session.events.length} log lines${summaryLine(session)}${session.note ? '<br>Note: ' + esc(session.note) : ''}`;
@@ -1740,6 +1740,7 @@ function nativeUp(e, isNew) {
 }
 function startNative() {
   if (!NATIVE) return;
+  for (const el of document.querySelectorAll('.webonly')) el.style.display = 'none';
   const i = JSON.parse(NATIVE.info());
   if (i.connected) nativeUp(i, false); else if (i.want) nat.want = linkTrying = true; else { want = null; saveWant(); }   // the app may have kept the link while the page was gone
   setInterval(wdPoke, 1000); wdPoke(); updateLinkBar();
