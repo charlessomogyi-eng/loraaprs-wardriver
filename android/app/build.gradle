@@ -10,6 +10,9 @@ android {
         versionCode run
         versionName "test ${run}"
     }
+    // The build passes the place of its test key, so every test build has the same signature and installs over the last one.
+    def key = System.getenv('TEST_KEYSTORE')
+    if (key) signingConfigs { debug { storeFile file(key); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     lint { abortOnError false }
