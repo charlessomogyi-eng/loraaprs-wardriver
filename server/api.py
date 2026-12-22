@@ -30,6 +30,8 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import opslog
+
 DB = os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db")
 USAGE_DB = os.environ.get("USAGE_DB", "/var/lib/loraaprs-wardriver/usage.db")
 HOST = os.environ.get("API_HOST", "127.0.0.1")
@@ -235,6 +237,23 @@ def stats(q):
     return 200, out
 
 
+SLOW_REFRESH_S = 5
+
+
+def _timed(what, which, fn, arg):
+    """Run one refresh. A failure must not kill the thread; a failure or a slow run goes in the operations log."""
+    t0 = time.time()
+    try:
+        fn(arg)
+    except Exception as e:   # a locked or missing database, or one bad row
+        print(f"{what} refresh failed:", e, flush=True)
+        opslog.event("refresh", "error", f"{what} {which}: {type(e).__name__}: {e}")
+        return
+    took = time.time() - t0
+    if took > SLOW_REFRESH_S:                         # a cached answer returns at once and is not logged
+        opslog.event("refresh", "info", f"{what} {which} took {took:.1f} s")
+
+
 def refresh_stats(hours):
     with _stats_lock:                # one computation at a time
         hit = _stats_cache.get(hours)
@@ -248,10 +267,7 @@ def stats_refresher():
     """Recompute every window every few minutes, so requests never wait."""
     while True:
         for h in STATS_HOURS:
-            try:
-                refresh_stats(h)
-            except Exception as e:   # a locked or missing database must not kill the thread
-                print("stats refresh failed:", e, flush=True)
+            _timed("stats", f"{h} h", refresh_stats, h)
         time.sleep(STATS_TTL - 30)
 
 
@@ -397,10 +413,7 @@ def refresh_board(days):
 def board_refresher():
     while True:
         for d in BOARD_DAYS:
-            try:
-                refresh_board(d)
-            except Exception as e:   # a locked database or one bad row must not kill the thread
-                print("leaderboard refresh failed:", e, flush=True)
+            _timed("leaderboard", f"{d} d", refresh_board, d)
             time.sleep(5)
         time.sleep(60)
 
@@ -481,10 +494,7 @@ def refresh_coverage(days):
 def coverage_refresher():
     while True:
         for d in BOARD_DAYS:
-            try:
-                refresh_coverage(d)
-            except Exception as e:   # a locked database or one bad row must not kill the thread
-                print("coverage refresh failed:", e, flush=True)
+            _timed("coverage", f"{d} d", refresh_coverage, d)
             time.sleep(5)
         time.sleep(60)
 
@@ -582,6 +592,13 @@ def leaderboard(q):
                  "igates": top_of(view, "igates", "igates"), "you": you}
 
 
+KNOWN_PATHS = {"/v1/health", "/v1/heard", "/v1/stats", "/v1/leaderboard", "/v1/coverage"}
+
+
+def parse_iso(t):
+    return datetime.fromisoformat(t)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = VERSION
     sys_version = ""
@@ -593,6 +610,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
 
     def reply(self, code, obj):
+        self._status = code
         body = json.dumps(obj, separators=(",", ":")).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -611,14 +629,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        t0 = time.time()
+        self._status, self._call, self._n, self._span = 500, None, None, None
         try:
             if u.path == "/v1/health":
                 self.reply(*health())
             elif u.path == "/v1/heard":
-                code, body = heard(parse_qs(u.query))
+                q = parse_qs(u.query)
+                code, body = heard(q)
                 self.reply(code, body)
-                if code == 200 and self.headers.get("Origin", "") in ORIGINS:   # asked by the app on loraaprs.io
-                    record_usage(body["call"])
+                if code == 200:
+                    self._call, self._n = body["call"], len(body["packets"])
+                    self._span = int((parse_iso(body["until"]) - parse_iso(body["since"])).total_seconds())
+                    if self.headers.get("Origin", "") in ORIGINS:   # asked by the app on loraaprs.io
+                        record_usage(body["call"])
             elif u.path == "/v1/stats":
                 self.reply(*stats(parse_qs(u.query)))
             elif u.path == "/v1/leaderboard":
@@ -629,6 +653,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(404, {"error": "not found"})
         except sqlite3.Error as e:
             self.reply(503, {"ok": False, "error": f"database: {e}"})
+            opslog.event("api", "error", f"{u.path}: database: {e}")
+        except Exception as e:                        # a bug: say so in the log, tell the caller plainly
+            self.reply(500, {"ok": False, "error": "internal error"})
+            opslog.event("api", "error", f"{u.path}: {type(e).__name__}: {e}")
+        finally:
+            if u.path in KNOWN_PATHS:                 # unknown paths (scanners) are not worth a row
+                opslog.request(u.path, self._status, (time.time() - t0) * 1000, self._call, self._n, self._span)
 
     def log_message(self, fmt, *args):
         pass   # keep the journal quiet; Cloudflare keeps request logs
@@ -639,4 +670,6 @@ if __name__ == "__main__":
     threading.Thread(target=stats_refresher, daemon=True).start()
     threading.Thread(target=board_refresher, daemon=True).start()
     threading.Thread(target=coverage_refresher, daemon=True).start()
+    threading.Thread(target=opslog.pruner, daemon=True).start()
+    opslog.event("api", "info", f"started {VERSION}")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

@@ -770,7 +770,7 @@ if (typeof module !== 'undefined') module.exports = { lateLogged, beaconFrom, re
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22a';
+const APP_VERSION = 'beta 2026-12-22b';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -1132,6 +1132,7 @@ async function rescoreDrive(s) {
           const res = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(new Date(t0).toISOString())}&until=${encodeURIComponent(new Date(t1).toISOString())}`);
           if (res.ok) {
             const m = matchIgates(txs, res.body.packets || []);
+            dlog('igate-check', { beacons: txs.length, packets: (res.body.packets || []).length, matched: m.size, rescore: true });
             for (const [b, list] of m) b.igates = list;
             if (live) saveSession(); else { store.set(HIST_KEY, drives); }
             const n = txs.filter(e => beaconResult(e) === 'heard').length;
@@ -1507,9 +1508,18 @@ function setOutage(kind) {
                  : kind === 'offline' ? 'No data connection. Logging on your phone still works; iGate results will catch up when you are back online.' : '';
 }
 async function api(path) {
-  const r = await fetch(API_BASE + path, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-  const body = await r.json().catch(() => ({}));
-  return { ok: r.ok, status: r.status, body };
+  const t0 = Date.now(), p = path.split('?')[0];
+  try {
+    const r = await fetch(API_BASE + path, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const body = await r.json().catch(() => ({}));
+    const ms = Date.now() - t0;
+    // the diagnostic log keeps failures and slow answers, and every iGate lookup (what was asked and how much came back)
+    if (!r.ok || ms > 3000 || p === '/v1/heard') dlog('api', { p, s: r.status, ms, n: body && body.packets ? body.packets.length : undefined });
+    return { ok: r.ok, status: r.status, body };
+  } catch (e) {
+    dlog('api', { p, err: String((e && e.name) || e).slice(0, 40), ms: Date.now() - t0 });
+    throw e;
+  }
 }
 // One failed request is usually a signal blip, so the red bar needs two failed checks in a row
 // (the second one comes 10 s after the first).
@@ -1548,6 +1558,7 @@ async function checkIgates() {
     const r = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(since)}`);
     if (r.ok) {
       const m = matchIgates(due, r.body.packets || []);
+      dlog('igate-check', { beacons: due.length, packets: (r.body.packets || []).length, matched: m.size });
       if (m.size) { for (const [b, list] of m) b.igates = list; saveSession(); render(); }
     } else if (r.status >= 500) { checkHealth(); }
   } catch (e) { checkHealth(); }

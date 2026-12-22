@@ -122,6 +122,28 @@ evidence of no coverage. `bbox` is optional and narrows the answer to a view; on
 the 30-day data every hour, in the background, under the leaderboard's lock so only one heavy job runs at a time.
 Tests: `python3 server/test_coverage.py`.
 
+## Operations log (for troubleshooting)
+
+`opslog.py` keeps what the API and the listener did in `ops.db` next to the packet database, for 14 days (`OPS_KEEP_DAYS`).
+No IP addresses and no positions. Tables: `requests` (time, path, status, milliseconds; for `/v1/heard` also the callsign
+asked about, how many packets came back and the time range), `events` (listener connects, reconnects and closes, database
+errors, slow or failed refreshes, errors inside a request) and `minutes` (packets the listener stored in each minute, so a
+stall shows as a gap). Writing it never breaks the service: a failure is printed and skipped.
+
+Read it with one command; the output is short enough to paste into a chat:
+
+    python3 /opt/loraaprs-wardriver/server/support.py                    # last 2 hours
+    python3 /opt/loraaprs-wardriver/server/support.py --since 1d --call N0CALL-8
+    sudo python3 /opt/loraaprs-wardriver/server/support.py --journal     # adds the last journal lines of each service
+
+It shows request counts per path with 5xx, 4xx and p50/p95/max milliseconds, the slowest or failed requests, warnings and
+errors, service starts, listener connections, packet rate, minutes with no row (listener not connected or not running),
+the packet database size, free disk, and the state of the services. With `--call` it also shows what the phone page asked
+about that callsign, what came back, and the newest packets in the database from it. The phone page keeps a matching
+diagnostic log (hidden, frozen, GPS and tracker gaps, link, errors, battery) that goes into every drive export.
+
+Test: `python3 server/test_ops.py`.
+
 ## Weekly Discord post
 
 `discord_post.py` posts the 7-day app leaderboard to a Discord channel through a webhook: the top five among people who used the

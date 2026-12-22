@@ -20,6 +20,8 @@ import sys
 import time
 from datetime import datetime, timezone
 
+import opslog
+
 CONFIG = {
     # Login callsign for APRS-IS. Read-only (passcode -1), so it is not used to send.
     # APRS-IS refuses N0CALL, so set your own callsign in the environment file.
@@ -171,10 +173,13 @@ def listen(cfg):
     db = open_db(cfg["db"])
     backoff = 5
     last_prune = 0
+    cur_min, m_pk, m_rf = int(time.time() // 60), 0, 0       # packets stored in the current minute, for the operations log
+    opslog.event("listener", "info", f"started {VERSION}, {cfg['server']}:{cfg['port']} filter {cfg['filter']}")
     sd_notify("READY=1")
     while True:
         try:
             log(f"connecting to {cfg['server']}:{cfg['port']} filter {cfg['filter']}")
+            opslog.event("listener", "info", f"connecting to {cfg['server']}:{cfg['port']}")
             with socket.create_connection((cfg["server"], cfg["port"]), timeout=30) as s:
                 s.settimeout(90)   # servers send a keepalive comment about every 20 s
                 f = s.makefile("r", encoding="utf-8", errors="replace", newline="\n")
@@ -188,12 +193,23 @@ def listen(cfg):
                     if line.startswith("#"):
                         if "logresp" in line:
                             log(line)
+                            opslog.event("listener", "info", line[:200])
                             backoff = 5
                         continue
                     pkt = parse_tnc2(line)
                     if pkt:
-                        store(db, pkt)
+                        try:
+                            store(db, pkt)
+                        except sqlite3.Error as e:           # say what happened before the service stops and systemd restarts it
+                            opslog.event("listener", "error", f"database write failed: {e}")
+                            raise
                         n += 1
+                        m_pk += 1
+                        m_rf += 1 if pkt["q"] in RF_Q else 0
+                    now_min = int(time.time() // 60)
+                    if now_min != cur_min:                   # a quiet minute is written too: no row at all means no connection
+                        opslog.minute(cur_min * 60, m_pk, m_rf)
+                        cur_min, m_pk, m_rf = now_min, 0, 0
                     if time.time() - last_commit > 5:
                         db.commit()
                         last_commit = time.time()
@@ -202,17 +218,21 @@ def listen(cfg):
                         gone = prune(db, cfg["keep_days"])
                         if gone:
                             log(f"deleted {gone} packets older than {cfg['keep_days']:g} days")
+                            opslog.event("listener", "info", f"deleted {gone} packets older than {cfg['keep_days']:g} days")
                     if n and n % 1000 == 0:
                         log(f"{n} packets stored this connection")
                 db.commit()
                 log("server closed the connection")
+                opslog.event("listener", "warn", f"server closed the connection after {n} packets")
         except (OSError, socket.timeout) as e:
             log(f"connection problem: {e}")
+            opslog.event("listener", "warn", f"connection problem: {e}")
         try:
             db.commit()
         except sqlite3.Error:
             pass
         log(f"reconnecting in {backoff} s")
+        opslog.event("listener", "info", f"reconnecting in {backoff} s")
         time.sleep(backoff)
         backoff = min(backoff * 2, 300)
 
