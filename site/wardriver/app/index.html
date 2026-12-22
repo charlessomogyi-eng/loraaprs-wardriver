@@ -40,6 +40,13 @@
   .outage { display:none; background:#3a1d1c; color:#ffd2cf; border-bottom:1px solid #5a2b29; font-size:13px; padding:8px 12px; line-height:1.4; }
   .outage.on { display:block; }
   .outage.off { background:#252423; color:var(--dim); border-bottom-color:var(--line); }
+  .linkbar { display:none; flex:none; width:100%; border:0; text-align:left; background:#3a1d1c; color:#ffd2cf; border-bottom:1px solid #5a2b29;
+             font-size:14px; font-weight:700; padding:10px 12px; line-height:1.35; }
+  .linkbar.on { display:block; }
+  .linkbar:not(.bad) { background:#2a1f0c; color:#f1c27a; border-bottom-color:#5a4318; }
+  .followpill { position:absolute; right:10px; bottom:46px; z-index:2; display:none; background:rgba(27,26,25,.96); color:var(--amber);
+                border:1px solid var(--amber); border-radius:999px; padding:9px 14px; font-weight:700; font-size:14px; box-shadow:0 2px 10px #0008; }
+  .followpill.on { display:block; }
   .ico { width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--card2); color:var(--text);
          font:800 17px Inter, system-ui, sans-serif; display:grid; place-items:center; padding:0; flex:none; text-decoration:none; }
   .ico.warn { color:var(--amber); border-color:#6b4a18; }
@@ -196,6 +203,7 @@
 <a class="beta" id="betaBar" href="mailto:wardriver@loraaprs.io"><b>BETA</b>Please report bugs, issues and concerns ›</a>
 <div class="notice" id="notice" role="status"></div>
 <div class="outage" id="outage" role="status"></div>
+<button class="linkbar" id="linkBar" type="button" aria-live="polite"></button>
 
 <div class="top">
   <div class="top-row">
@@ -222,6 +230,7 @@
     <div id="map"></div>
     <div class="nomap" id="nomap"><div><b>Map not loaded.</b><br>The map needs a data connection to load. Logging still works: beacons, echoes and GPS are saved and appear in Log.</div></div>
     <div class="gpsbox" id="gpsbox">GPS <b>—</b></div>
+    <button class="followpill" id="followPill" type="button">Follow me</button>
     <div class="start" id="startCard"><b>New here?</b>Read the instructions before you drive. It takes a minute and covers what to turn on first.<div class="btnrow"><button class="btn" id="bStartHelp">INSTRUCTIONS</button><button class="btn sec" id="bStartDemo">See a demo drive</button><button class="btn sec" id="bStartClose">Close</button></div></div>
     <div class="mapnote" id="mapnote">Basemap not available. Your beacons still plot.</div>
     <div class="mapbtns">
@@ -765,12 +774,37 @@ function guessCallsign(sess) {
   return best;
 }
 
-if (typeof module !== 'undefined') module.exports = { lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+// ---------- following the car and keeping the tracker link (pure parts, tested) ----------
+// A zoom that keeps the car in the middle and the newest beacon on screen. dx, dy: metres from the car to that beacon;
+// w, h: the map's size in CSS pixels; cur: the current zoom. Never closer than zoom 13 or farther than 10. Returns the zoom
+// to move to, or null to leave it (zooming out is immediate, zooming back in waits for a whole level of slack).
+function followZoom(lat, dx, dy, w, h, cur) {
+  if (!(w > 0 && h > 0)) return null;
+  const mpp = Math.max(Math.abs(dx) / (0.42 * w), Math.abs(dy) / (0.42 * h), 1e-6);
+  const z = Math.log2(78271.517 * Math.cos(lat * Math.PI / 180) / mpp);
+  const target = Math.floor(Math.max(10, Math.min(13, z)) * 2) / 2;
+  if (target < cur - 0.25 || target > cur + 1) return target;
+  return null;
+}
+// Should following switch itself back on? Only while the car is moving and a few seconds after the last touch of the map.
+function refollowDue(now, lastTouch, fix) {
+  return !!fix && now - fix.t < 10000 && fix.spd != null && fix.spd >= 3 && now - lastTouch >= 8000;
+}
+// The strip under the BETA bar. Shown only while the app is not recording because the tracker link is down.
+function linkBarState(want, connected, trying) {
+  if (!want || connected) return { show: false };
+  if (trying) return { show: true, level: 'warn', text: 'Reconnecting to the tracker…' };
+  const d = new Date(want.t);
+  const hhmm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return { show: true, level: 'bad', text: `Not recording: the tracker has been disconnected since ${hhmm}. Tap here to reconnect.` };
+}
+
+if (typeof module !== 'undefined') module.exports = { followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22c';
+const APP_VERSION = 'beta 2026-12-22d';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -925,7 +959,8 @@ try {
     setInterval(() => snap('5 min'), 300000);
   }).catch(() => {});
 } catch (e) { /* no battery information on this phone */ }
-dlog('start', { v: APP_VERSION, visible: document.visibilityState });
+const navEntry = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
+dlog('start', { v: APP_VERSION, visible: document.visibilityState, nav: navEntry.type || '', discarded: !!document.wasDiscarded, list: !!(navigator.bluetooth && navigator.bluetooth.getDevices) });
 
 function beep(times = 3) {
   if (settings.beep === 'off') return;
@@ -1200,7 +1235,7 @@ function openView(s, label) {
   view = { session: s, label, cutoff: null };
   $('viewing').classList.add('on'); $('viewingTxt').textContent = 'Viewing: ' + label;
   $('play').classList.add('on'); $('bPlay').textContent = 'Play'; $('playTxt').textContent = `${s.events.length} / ${s.events.length}`;
-  follow = false; $('bFollow').classList.remove('on');
+  setFollow(false, 'viewing a saved drive');
   showPane('Map'); render(); fitToShown();
 }
 function closeView() {
@@ -1237,7 +1272,7 @@ $('bPlay').onclick = () => {
 // A plain dark background, used when the basemap cannot be loaded (no signal), so squares and beacons still draw.
 const OFFLINE_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#161514' } }] };
 let styleFallback = false;
-let map = null, mapReady = false, meMarker = null, stnMarkers = new Map(), popup = null, firstFix = true;
+let map = null, mapReady = false, meMarker = null, stnMarkers = new Map(), popup = null, firstFix = true, lastTouch = 0, userZoomAt = 0;
 const CELL_COLORS = ['match', ['get', 'state'], 'heard', '#4fb06d', 'missed', '#d9534f', '#e08c1a'];
 function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
 
@@ -1256,7 +1291,11 @@ function initMap() {
       map.setStyle(OFFLINE_STYLE, { diff: false });
     }
   });
-  map.on('dragstart', e => { if (e.originalEvent) { follow = false; $('bFollow').classList.remove('on'); } });
+  // A finger on the map turns following off (so you can look around), and it comes back by itself while you drive.
+  map.on('dragstart', e => { if (e.originalEvent) { lastTouch = Date.now(); setFollow(false, 'map moved by hand'); } });
+  map.on('moveend', e => { if (e.originalEvent) lastTouch = Date.now(); });
+  for (const n of ['touchstart', 'touchmove']) map.on(n, () => { lastTouch = Date.now(); });
+  map.on('zoomstart', e => { if (e.originalEvent) { lastTouch = Date.now(); userZoomAt = Date.now(); } });
   map.on('click', 'cells-fill', e => {
     const p = e.features[0].properties, by = JSON.parse(p.by || '{}');
     const byTxt = Object.keys(by).length ? 'Repeated by ' + Object.entries(by).map(([k, v]) => `${esc(k)} (${v})`).join(', ') : 'No repeats heard';
@@ -1328,9 +1367,37 @@ function updateMe() {
   else meMarker.setLngLat([lastFix.lon, lastFix.lat]);
   if (follow && !view) {
     if (firstFix) { map.jumpTo({ center: [lastFix.lon, lastFix.lat], zoom: 13 }); firstFix = false; }
-    else map.easeTo({ center: [lastFix.lon, lastFix.lat], duration: 600 });
+    else if (Date.now() - lastTouch > 1000 || !lastTouch) {      // never pull the map away under a finger
+      const z = followTargetZoom(), o = { center: [lastFix.lon, lastFix.lat], duration: 600 };
+      if (z != null) o.zoom = z;
+      map.easeTo(o);
+    }
   }
 }
+// Keep the newest beacon (sent in the last 3 minutes) on screen with the car. Leaves the zoom alone for 30 s after you zoom by hand.
+function followTargetZoom() {
+  if (Date.now() - userZoomAt < 30000) return null;
+  let b = null;
+  for (let i = session.events.length - 1; i >= 0; i--) {
+    const e = session.events[i];
+    if (Date.now() - e.t > 180000) break;
+    if (e.kind === 'tx') { const l = evLoc(e, settings.acc); if (l) { b = l; break; } }
+  }
+  if (!b) return null;
+  const dx = (b.lon - lastFix.lon) * 111320 * Math.cos(lastFix.lat * Math.PI / 180), dy = (b.lat - lastFix.lat) * 111320;
+  const c = map.getContainer();
+  return followZoom(lastFix.lat, dx, dy, c.clientWidth, c.clientHeight, map.getZoom());
+}
+function setFollow(on, why) {
+  if (follow === on) return;
+  follow = on; $('bFollow').classList.toggle('on', on); dlog('follow', (on ? 'on' : 'off') + (why ? ': ' + why : ''));
+  updateFollowPill();
+}
+function updateFollowPill() { $('followPill').classList.toggle('on', !follow && !view && !!lastFix); }
+setInterval(() => {
+  if (!follow && !view && refollowDue(Date.now(), lastTouch, lastFix)) { setFollow(true, 'driving, map not touched for 8 s'); updateMe(); }
+  updateFollowPill();
+}, 1000);
 function fitToShown() {
   if (!map) return;
   const pts = shown().map(e => evLoc(e, settings.acc)).filter(Boolean).map(l => [l.lon, l.lat]);
@@ -1339,9 +1406,10 @@ function fitToShown() {
   map.fitBounds(b, { padding: 60, maxZoom: 15, duration: 0 });
 }
 $('bFollow').onclick = () => {
-  follow = !follow; $('bFollow').classList.toggle('on', follow);
+  lastTouch = 0; setFollow(!follow, 'button');
   if (follow) { if (view) closeView(); firstFix = !lastFix; updateMe(); }
 };
+$('followPill').onclick = () => { lastTouch = 0; setFollow(true, 'button'); if (view) closeView(); updateMe(); };
 $('bLayers').onclick = () => { $('layers').classList.toggle('on'); };
 for (const b of $('layers').querySelectorAll('button')) {
   b.classList.toggle('on', b.dataset.style === settings.style);
@@ -1366,12 +1434,13 @@ async function connect(all) {
       ? { acceptAllDevices: true, optionalServices: [KISS_SVC, NUS_SVC] }
       : { filters: [{ services: [KISS_SVC] }, { services: [NUS_SVC] }], optionalServices: [KISS_SVC, NUS_SVC] });
     diag.name = device.name || '';
-    device.addEventListener('gattserverdisconnected', onDisconnected);
+    device._wd = true; device.addEventListener('gattserverdisconnected', onDisconnected);
     await openGatt();
     holdWake();
   } catch (e) { diag.err = errText(e); setBt('bad', e.message, 'BT'); }
 }
 async function openGatt() {
+  linkReady = false; const began = Date.now();
   setBt('warn', `connecting to ${device.name || 'tracker'}…`, '…');
   const server = await device.gatt.connect();
   let svc;
@@ -1381,28 +1450,82 @@ async function openGatt() {
   notifyChar = chars.find(c => c.properties.notify);
   if (!notifyChar) throw new Error('the tracker offers no notify characteristic');
   await notifyChar.startNotifications();
+  if (stoppedAt >= began) { manualDisconnectAt = Date.now(); try { device.gatt.disconnect(); } catch (e) {} throw new Error('stopped by the user'); }
   notifyChar.addEventListener('characteristicvaluechanged', onNotify);
   diag.svc = mode === 'kiss' ? 'KISS' : 'text (Nordic UART)';
   setBt('ok', `connected to ${device.name || 'tracker'} (${mode === 'kiss' ? 'KISS' : 'text'})`, device.name || 'BT');
   logLink('connected', mode === 'kiss' ? 'KISS' : 'text');
+  linkReady = true; manualDisconnectAt = 0; want = { t: Date.now(), name: device.name || '', id: device.id || '' }; saveWant(); updateLinkBar();
   $('bConnect').disabled = true; $('bDisconnect').disabled = false;
   if (!session.tracker) { session.tracker = myCall(); saveSession(); }
 }
 async function onDisconnected() {
+  if (!userDisconnect && linkUp()) return;                 // a late report about an earlier link; this one is fine
+  linkReady = false;
   $('bConnect').disabled = false; $('bDisconnect').disabled = true;
-  if (userDisconnect) { userDisconnect = false; setBt('', 'disconnected', 'BT'); logLink('disconnected', 'by user'); return; }
+  if (userDisconnect) { userDisconnect = false; stoppedAt = Date.now(); want = null; saveWant(); updateLinkBar(); setBt('', 'disconnected', 'BT'); logLink('disconnected', 'by user'); return; }
+  if (linkTrying) return;                                  // a reconnect is already running and will keep trying
   if (Date.now() - manualDisconnectAt < 30000) return;     // the late report of a disconnect already finished by hand
   beep();
   diag.drops++;
   logLink('lost');
   setBt('bad', 'LOST, reconnecting…', 'LOST');
-  for (let i = 0; i < 10 && device && !device.gatt.connected; i++) {
+  linkTrying = true; updateLinkBar();
+  for (let i = 0; i < 10 && device && want && !linkUp(); i++) {
     await new Promise(r => setTimeout(r, 3000));
-    try { await openGatt(); return; } catch (e) { diag.err = errText(e); }
+    if (!want || linkUp()) break;
+    try { await openGatt(); linkTrying = false; updateLinkBar(); return; } catch (e) { diag.err = errText(e); }
   }
+  linkTrying = false; updateLinkBar();
+  if (!want) setBt('', 'disconnected', 'BT');
+  if (!want || linkUp()) return;
   setBt('bad', 'lost. Tap Connect.', 'LOST');
   logLink('gave up', 'after 10 tries');
 }
+// ---- Keeping the tracker link. The app remembers (for 6 hours) that a tracker should be connected. If the page is reloaded or
+// comes back from the background and the link is gone, it reconnects to the tracker Chrome already allowed, without the picker,
+// where this Chrome can list allowed devices. Where it cannot, the red strip under the BETA bar says so and one tap reconnects.
+const WANT_KEY = 'lora-wardrive-want-link-v1', WANT_MAX_MS = 6 * 3600 * 1000;
+let want = null, stoppedAt = 0, linkReady = false, linkTrying = false, lastAutoTry = 0, noListLogged = false, retryLogged = false, wantBeat = 0;
+// Up means connected and listening. A link that connected but could not be opened does not count.
+function linkUp() { return linkConnected() && linkReady; }
+try { const w = JSON.parse(localStorage.getItem(WANT_KEY) || 'null'); if (w && w.t && Date.now() - w.t < WANT_MAX_MS) want = w; } catch (e) {}
+function saveWant() { try { if (want) localStorage.setItem(WANT_KEY, JSON.stringify(want)); else localStorage.removeItem(WANT_KEY); } catch (e) {} }
+function updateLinkBar() {
+  const st = linkBarState(want, linkUp(), linkTrying), el = $('linkBar');
+  $('bDisconnect').disabled = !(want || linkConnected());     // also the way to say "stop trying" when the tracker is switched off
+  el.classList.toggle('on', st.show);
+  if (st.show) { el.textContent = st.text; el.classList.toggle('bad', st.level === 'bad'); }
+}
+async function autoReconnect(why) {
+  if (!want || linkTrying || linkUp() || userDisconnect || !navigator.bluetooth) return false;
+  if (!navigator.bluetooth.getDevices) { if (!noListLogged) { noListLogged = true; dlog('reconnect', 'this Chrome cannot list allowed devices'); } return false; }
+  const note = m => { if (why !== 'retry' || !retryLogged) dlog('reconnect', m + ' (' + why + ')'); if (why === 'retry') retryLogged = true; };   // a tracker left off must not fill the log
+  lastAutoTry = Date.now(); linkTrying = true; updateLinkBar();
+  try {
+    const list = await navigator.bluetooth.getDevices();
+    const d = want && (list.find(x => want.id && x.id === want.id) || list.find(x => want.name && x.name === want.name));
+    if (!d) { note('no allowed tracker found'); return false; }
+    device = d;
+    if (!d._wd) { d._wd = true; d.addEventListener('gattserverdisconnected', onDisconnected); }
+    for (let i = 0; i < 3 && want && !linkUp(); i++) {
+      try {
+        await Promise.race([openGatt(), new Promise((_, no) => setTimeout(() => no(new Error('no answer in 20 s')), 20000))]);
+        holdWake(); retryLogged = false; dlog('reconnect', 'ok (' + why + ')'); return true;
+      } catch (e) { diag.err = errText(e); if (i === 0) note('failed: ' + errText(e).slice(0, 80)); await new Promise(r => setTimeout(r, 3000)); }
+    }
+    return linkUp();
+  } catch (e) { note('error: ' + errText(e).slice(0, 80)); return false; }
+  finally { lastAutoTry = Date.now(); linkTrying = false; if (want && !linkUp()) setBt('bad', 'lost. Tap Connect.', 'LOST'); else if (!want) setBt('', 'disconnected', 'BT'); updateLinkBar(); }
+}
+$('linkBar').onclick = () => startConnect(false);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && want && !linkUp()) autoReconnect('page came back'); });
+setInterval(() => {
+  if (want && linkUp()) { want.t = Date.now(); if (++wantBeat % 5 === 0) saveWant(); }
+  else if (want && !linkTrying && document.visibilityState === 'visible' && Date.now() - lastAutoTry > 30000) autoReconnect('retry');
+  updateLinkBar();
+}, 2000);
+if (want) { updateLinkBar(); setTimeout(() => autoReconnect('page start'), 1500); }
 // The Tracker data line: is anything arriving over the Bluetooth link, and can it be read as APRS?
 function linkConnected() { return !!(device && device.gatt && device.gatt.connected); }
 function updateLink() {

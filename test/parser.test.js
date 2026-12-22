@@ -334,4 +334,34 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.deepStrictEqual(c.rescoreSession(sess, 'N0TEST-8').session.diag, sess.diag);
 }
 
+// --- following the car: keep the newest beacon on screen; follow comes back by itself while driving; the tracker-link strip ---
+{
+  const LAT = 40, W = 390, H = 490;
+  // a beacon 0.5 km behind at zoom 13: nothing to do
+  assert.strictEqual(c.followZoom(LAT, -500, 0, W, H, 13), null);
+  // 2 km behind on a highway: zoom out right away (to 12, half-level steps, never below 10)
+  assert.strictEqual(c.followZoom(LAT, -2000, 0, W, H, 13), 12);
+  assert.strictEqual(c.followZoom(LAT, -60000, 0, W, H, 13), 10);
+  // zoomed out to 11 and the beacons are close again: zoom back in to 13, but not for one level of slack or less
+  assert.strictEqual(c.followZoom(LAT, -500, 0, W, H, 11), 13);
+  assert.strictEqual(c.followZoom(LAT, -1000, 0, W, H, 12), null);
+  // a beacon straight north uses the map's height, not its width
+  assert.strictEqual(c.followZoom(LAT, 0, 2500, W, H, 13), 12);
+  assert.strictEqual(c.followZoom(LAT, 0, 0, 0, 0, 13), null);                       // map not laid out yet
+  // follow comes back only while moving, with a fresh fix, 8 s after the last touch
+  const now = 1000000, fix = { t: now - 1000, spd: 15 };
+  assert.ok(c.refollowDue(now, now - 9000, fix));
+  assert.ok(!c.refollowDue(now, now - 5000, fix));                                    // finger was just on the map
+  assert.ok(!c.refollowDue(now, now - 9000, { t: now - 1000, spd: 0.5 }));           // parked: leave the map where the person put it
+  assert.ok(!c.refollowDue(now, now - 9000, { t: now - 1000, spd: null }));
+  assert.ok(!c.refollowDue(now, now - 9000, { t: now - 30000, spd: 15 }));           // stale GPS
+  assert.ok(!c.refollowDue(now, now - 9000, null));
+  // the red strip: only when a tracker should be connected and is not
+  assert.deepStrictEqual(c.linkBarState(null, false, false), { show: false });
+  assert.deepStrictEqual(c.linkBarState({ t: now }, true, false), { show: false });
+  assert.strictEqual(c.linkBarState({ t: now }, false, true).level, 'warn');
+  const bar = c.linkBarState({ t: new Date(2026, 11, 22, 11, 53, 40).getTime() }, false, false);
+  assert.ok(bar.show && bar.level === 'bad' && bar.text.includes('since 11:53') && bar.text.includes('Tap here to reconnect'));
+}
+
 console.log('all parser tests passed');
