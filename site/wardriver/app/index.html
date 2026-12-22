@@ -29,6 +29,7 @@
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
          display:flex; flex-direction:column; overflow:hidden; }
   a { color:var(--amber); }
+  html, body, .pane { overscroll-behavior:none; }     /* no pull-to-refresh: a reload drops the tracker link */
   button { font:inherit; color:inherit; }
 
   .beta { display:block; background:#2a1f0c; color:var(--amber); border-bottom:2px solid var(--amber); text-align:center; font-weight:700;
@@ -180,8 +181,8 @@
   .status { font-size:14px; margin:6px 0; display:flex; gap:8px; align-items:center; }
   .note { font-size:13px; color:var(--dim); line-height:1.5; }
   .note b { color:var(--text); }
-  .sess { display:flex; align-items:center; gap:10px; }
-  .sess .grow { flex:1; min-width:0; }
+  .sess { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .sess .grow { flex:1 0 100%; min-width:0; }
   .sess .n { font:12px var(--mono); color:var(--dim); }
   .sess button { background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:13px; }
   .play { display:none; align-items:center; gap:8px; position:absolute; right:10px; bottom:38px; z-index:2;
@@ -804,7 +805,7 @@ if (typeof module !== 'undefined') module.exports = { followZoom, refollowDue, l
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22d';
+const APP_VERSION = 'beta 2026-12-22e';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -1122,7 +1123,7 @@ function renderHistory() {
   if (!drives.length) { $('hist').innerHTML = '<div class="card note">No saved drives yet. When you start a new drive, the current one is saved here.</div>'; return; }
   $('hist').innerHTML = drives.slice().reverse().map(s => {
     const x = sessionSummary(s);
-    return `<div class="card sess"><div class="grow"><div>${esc(x.label)}</div><div class="n">${x.c.tx} beacons · ${x.c.heard} heard · ${x.c.missed} not</div></div>
+    return `<div class="card sess"><div class="grow"><div>${esc(x.label)}</div><div class="n">${x.c.tx} beacons · ${x.c.heard} heard · ${x.c.missed} not heard</div></div>
       <button data-a="view" data-id="${esc(s.id)}">View</button><button data-a="exp" data-id="${esc(s.id)}">Export</button><button data-a="rescore" data-id="${esc(s.id)}">Re-score</button><button data-a="del" data-id="${esc(s.id)}">Delete</button></div>`;
   }).join('');
 }
@@ -1463,7 +1464,7 @@ async function onDisconnected() {
   if (!userDisconnect && linkUp()) return;                 // a late report about an earlier link; this one is fine
   linkReady = false;
   $('bConnect').disabled = false; $('bDisconnect').disabled = true;
-  if (userDisconnect) { userDisconnect = false; stoppedAt = Date.now(); want = null; saveWant(); updateLinkBar(); setBt('', 'disconnected', 'BT'); logLink('disconnected', 'by user'); return; }
+  if (userDisconnect) { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } userDisconnect = false; stoppedAt = Date.now(); want = null; saveWant(); updateLinkBar(); setBt('', 'disconnected', 'BT'); logLink('disconnected', 'by user'); return; }
   if (linkTrying) return;                                  // a reconnect is already running and will keep trying
   if (Date.now() - manualDisconnectAt < 30000) return;     // the late report of a disconnect already finished by hand
   beep();
