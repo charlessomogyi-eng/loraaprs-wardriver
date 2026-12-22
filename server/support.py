@@ -33,6 +33,19 @@ def pct(vals, p):
     return vals[min(len(vals) - 1, int(len(vals) * p))] if vals else 0
 
 
+def extras(folder):
+    """Rows in the two side databases, or a plain word when they are not there yet."""
+    out = []
+    for name, sql, say in (("signals.db", "SELECT COUNT(*), COUNT(DISTINCT igate) FROM signals", "  signal values stored: {} from {} iGate(s)"),
+                           ("rollup.db", "SELECT (SELECT v FROM meta WHERE k='last_id'), (SELECT COUNT(*) FROM stations)", "Summary for the boards: counted up to packet {}, {} stations")):
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{os.path.join(folder, name)}?mode=ro", uri=True, timeout=5)) as c:
+                out.append(say.format(*c.execute(sql).fetchone()))
+        except sqlite3.Error:
+            out.append(f"  {name}: not there yet")
+    return out
+
+
 def report(since, call=None, db_path=OPS_DB, packets_db=DB, now=None, journal=False):
     """Return the report as a list of lines."""
     now = now or datetime.now(timezone.utc)
@@ -108,6 +121,11 @@ def report(since, call=None, db_path=OPS_DB, packets_db=DB, now=None, journal=Fa
                         out.append(f"  newest packets in the database from {call}: " + ("; ".join(f"{a} via {b or '-'}{' RF' if r else ''}" for a, b, r in last5) if last5 else "none"))
                 except sqlite3.Error as e:
                     out.append(f"  (could not read the packet database: {e})")
+        # --- signal strength (IS2) and the running summary
+        sig = c.execute("SELECT ts, msg FROM events WHERE src='signals' ORDER BY ts DESC LIMIT 1").fetchone()
+        out.append("")
+        out.append("Signal strength feed: " + (f"{sig['msg']} ({sig['ts']})" if sig else "nothing logged yet"))
+    out += extras(os.path.dirname(packets_db))
     # --- database size and services
     if os.path.exists(packets_db):
         size = sum(os.path.getsize(packets_db + x) for x in ("", "-wal") if os.path.exists(packets_db + x))
