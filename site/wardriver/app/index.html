@@ -768,7 +768,7 @@ if (typeof module !== 'undefined') module.exports = { lateLogged, beaconFrom, re
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21k';
+const APP_VERSION = 'beta 2026-12-21l';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -1338,6 +1338,7 @@ async function openGatt() {
 async function onDisconnected() {
   $('bConnect').disabled = false; $('bDisconnect').disabled = true;
   if (userDisconnect) { userDisconnect = false; setBt('', 'disconnected', 'BT'); logLink('disconnected', 'by user'); return; }
+  if (Date.now() - manualDisconnectAt < 30000) return;     // the late report of a disconnect already finished by hand
   beep();
   diag.drops++;
   logLink('lost');
@@ -1373,7 +1374,16 @@ $('bConnectAll').onclick = () => startConnect(true);
 $('bAskCont').onclick = () => finishAsk(false);
 $('bAskNew').onclick = () => finishAsk(true);
 $('driveAsk').onclick = ev => { if (ev.target === $('driveAsk')) finishAsk(false); };
-$('bDisconnect').onclick = () => { userDisconnect = true; if (device && device.gatt.connected) device.gatt.disconnect(); };
+// Disconnect must always end with the app showing "disconnected", even when the phone never reports the drop (a hung or already
+// dead Bluetooth link, seen on the Dec 21 drive home: the button did nothing). If no report comes in 2 s, finish by hand and
+// ignore a late report so it is not taken for a lost link.
+let manualDisconnectAt = 0;
+$('bDisconnect').onclick = () => {
+  userDisconnect = true;
+  const live = !!(device && device.gatt && device.gatt.connected);
+  if (live) { try { device.gatt.disconnect(); } catch (e) {} }
+  setTimeout(() => { if (userDisconnect) { manualDisconnectAt = Date.now(); onDisconnected(); } }, live ? 2000 : 0);
+};
 $('call').addEventListener('change', () => { try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {} });
 
 // ---------- settings ----------
