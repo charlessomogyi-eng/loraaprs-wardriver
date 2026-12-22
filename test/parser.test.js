@@ -319,4 +319,19 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.strictEqual(c.matchIgates([late], [Object.assign({}, pk, { rx_utc: new Date(T - 20000).toISOString() })]).size, 0);
 }
 
+// --- the app's own diagnostic lines travel in the NDJSON export and come back on import; old files without them still load ---
+{
+  const sess = { id: 'd', started: '2026-12-22T12:00:00Z', tracker: 'N0TEST-8', app: 'x', events: [{ t: 5, kind: 'rx', raw: 'N0OTHR-7>APLRG1:>hi' }],
+    links: [{ t: 3, state: 'connected', detail: 'KISS' }], diag: [{ t: 10, k: 'hidden' }, { t: 20, k: 'visible', d: { hidden_s: 10 } }, { t: 30, k: 'stalled', d: { s: 12 } }] };
+  const text = c.toNdjson(sess);
+  assert.strictEqual(text.trim().split('\n').filter(l => JSON.parse(l).type === 'diag').length, 3);
+  const back = c.fromNdjson(text);
+  assert.deepStrictEqual(back.diag, sess.diag);
+  assert.strictEqual(back.events.length, 1);                      // diag lines are not events
+  assert.deepStrictEqual(back.links, sess.links);
+  assert.strictEqual(c.fromNdjson(c.toNdjson({ id: 'e', started: 'x', events: [] })).diag, undefined);
+  // a re-score keeps the diagnostic lines
+  assert.deepStrictEqual(c.rescoreSession(sess, 'N0TEST-8').session.diag, sess.diag);
+}
+
 console.log('all parser tests passed');

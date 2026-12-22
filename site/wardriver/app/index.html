@@ -580,7 +580,8 @@ function toNdjson(session) {
   // or an iGate put the beacon on APRS-IS (the "heard" field alone only means a repeat was heard).
   const result = e => e.kind !== 'tx' ? {} : { result: beaconResult(e) };
   return [JSON.stringify(head), ...session.events.map(e => JSON.stringify(Object.assign({ type: 'event' }, e, result(e)))),
-    ...(session.links || []).map(l => JSON.stringify(Object.assign({ type: 'link' }, l)))].join('\n') + '\n';
+    ...(session.links || []).map(l => JSON.stringify(Object.assign({ type: 'link' }, l))),
+    ...(session.diag || []).map(d => JSON.stringify(Object.assign({ type: 'diag' }, d)))].join('\n') + '\n';
 }
 function fromNdjson(text) {
   const t = text.trim();
@@ -591,6 +592,7 @@ function fromNdjson(text) {
     const o = JSON.parse(line);
     if (o.type === 'session') { s.id = o.id; s.started = o.started; s.tracker = o.tracker; }
     else if (o.type === 'link') { delete o.type; (s.links = s.links || []).push(o); }
+    else if (o.type === 'diag') { delete o.type; (s.diag = s.diag || []).push(o); }
     else { delete o.type; delete o.result; s.events.push(o); }   // result is worked out again from heard / igates
   }
   return s;
@@ -768,7 +770,7 @@ if (typeof module !== 'undefined') module.exports = { lateLogged, beaconFrom, re
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21l';
+const APP_VERSION = 'beta 2026-12-22a';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -796,8 +798,21 @@ const store = {
 };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function newSession() { return { id: newId(), started: new Date().toISOString(), tracker: myCall() || null, app: APP_VERSION, events: [], links: [] }; }
+// ---------- Diagnostic log: what the app itself did (hidden, frozen, GPS gaps, Bluetooth, errors, battery) ----------
+// Kept on the phone (last 400 lines), added to every export as "diag" lines and to "copy the details" in the bug report.
+// It has no positions and no callsigns of other stations. Its job is to explain a gap or a freeze after the fact.
+const DIAG_KEY = 'lora-wardrive-diag-v1', DIAG_MAX = 400;
+let diagLog = store.get(DIAG_KEY, []), diagDirty = false;
+function dlog(k, d) {
+  diagLog.push(d === undefined ? { t: Date.now(), k } : { t: Date.now(), k, d });
+  if (diagLog.length > DIAG_MAX) diagLog.splice(0, diagLog.length - DIAG_MAX);
+  diagDirty = true;
+}
+function diagSince(sess, max = DIAG_MAX) { const t0 = Date.parse(sess.started) - 60000; return diagLog.filter(x => x.t >= t0).slice(-max); }
+function withDiag(sess) { return sess === session ? Object.assign({}, sess, { diag: diagSince(sess) }) : sess; }
+setInterval(() => { if (diagDirty) { diagDirty = false; store.set(DIAG_KEY, diagLog); } }, 5000);
 // Bluetooth connection changes are kept next to the events (not among them) so a gap in the log can be explained.
-function logLink(state, detail) { (session.links = session.links || []).push(detail ? { t: Date.now(), state, detail } : { t: Date.now(), state }); saveSession(); }
+function logLink(state, detail) { dlog('link', detail ? state + ': ' + detail : state); (session.links = session.links || []).push(detail ? { t: Date.now(), state, detail } : { t: Date.now(), state }); saveSession(); }
 
 let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true }, store.get(SET_KEY, {}));
 let session = store.get(CUR_KEY, null);
@@ -863,7 +878,7 @@ if ('geolocation' in navigator) {
     const kmh = c.speed != null ? Math.round(c.speed * 3.6) + ' km/h' : '';
     $('gpsbox').innerHTML = `GPS <b>±${lastFix.acc} m</b>${kmh ? ' · ' + kmh : ''}`;
     updateMe();
-  }, e => { setDot(['dotGps', 'dotGps2'], 'bad'); $('txtGps').textContent = 'GPS'; $('gpsStatus').textContent = 'GPS: ' + e.message; },
+  }, e => { setDot(['dotGps', 'dotGps2'], 'bad'); $('txtGps').textContent = 'GPS'; $('gpsStatus').textContent = 'GPS: ' + e.message; dlog('gps-error', String(e.message).slice(0, 80)); },
   { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
 } else { setDot(['dotGps', 'dotGps2'], 'bad'); $('gpsStatus').textContent = 'GPS: not available'; }
 
@@ -871,11 +886,46 @@ if ('geolocation' in navigator) {
 async function holdWake() {
   try {
     wakeLock = await navigator.wakeLock.request('screen');
-    setWake('ok', 'will stay on');
-    wakeLock.addEventListener('release', () => setWake('warn', 'released'));
-  } catch (e) { setWake('bad', 'cannot hold on, keep it on yourself'); }
+    setWake('ok', 'will stay on'); dlog('wake', 'held');
+    wakeLock.addEventListener('release', () => { setWake('warn', 'released'); dlog('wake', 'released'); });
+  } catch (e) { setWake('bad', 'cannot hold on, keep it on yourself'); dlog('wake', 'failed: ' + String(e.message).slice(0, 80)); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && device && device.gatt.connected) holdWake(); });
+// What the page and the phone did around it (most of what explains a freeze or a gap in the log).
+let hiddenAt = 0, tickLast = Date.now(), gpsStale = false, tncQuiet = false, lastOutage = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); dlog('hidden'); }
+  else { dlog('visible', hiddenAt ? { hidden_s: Math.round((Date.now() - hiddenAt) / 1000) } : undefined); hiddenAt = 0; }
+});
+document.addEventListener('freeze', () => dlog('freeze'));
+document.addEventListener('resume', () => dlog('resume'));
+window.addEventListener('online', () => dlog('network', 'online'));
+window.addEventListener('offline', () => dlog('network', 'offline'));
+window.addEventListener('error', e => dlog('error', String(e.message || e).slice(0, 160) + (e.lineno ? ' @' + e.lineno : '')));
+window.addEventListener('unhandledrejection', e => dlog('error', 'promise: ' + String((e.reason && e.reason.message) || e.reason).slice(0, 160)));
+// A timer that should tick every 2 s but did not: the page was frozen or starved. Also GPS and tracker silence.
+setInterval(() => {
+  const n = Date.now(), gap = n - tickLast; tickLast = n;
+  if (gap > 10000) dlog('stalled', { s: Math.round(gap / 1000) });
+  if (lastFix) {
+    const age = n - lastFix.t;
+    if (age > 30000 && !gpsStale) { gpsStale = true; dlog('gps-stale', { s: Math.round(age / 1000) }); }
+    else if (age <= 30000 && gpsStale) { gpsStale = false; dlog('gps-back'); }
+  }
+  if (device && device.gatt && device.gatt.connected && diag.lastPkt) {
+    const q = n - diag.lastPkt;
+    if (q > 300000 && !tncQuiet) { tncQuiet = true; dlog('tracker-quiet', { s: Math.round(q / 1000) }); }
+    else if (q <= 300000 && tncQuiet) { tncQuiet = false; dlog('tracker-back'); }
+  }
+}, 2000);
+try {
+  if (navigator.getBattery) navigator.getBattery().then(b => {
+    const snap = why => dlog('battery', { pct: Math.round(b.level * 100), charging: b.charging, why });
+    snap('start'); b.addEventListener('chargingchange', () => snap('charging ' + (b.charging ? 'on' : 'off')));
+    setInterval(() => snap('5 min'), 300000);
+  }).catch(() => {});
+} catch (e) { /* no battery information on this phone */ }
+dlog('start', { v: APP_VERSION, visible: document.visibilityState });
 
 function beep(times = 3) {
   if (settings.beep === 'off') return;
@@ -1060,6 +1110,7 @@ async function rescoreDrive(s) {
   if (ans == null) return;
   const call = ans.trim().toUpperCase();
   if (!/^[A-Z0-9]{3,6}-\d{1,2}$|^[A-Z0-9]{3,6}$/.test(call)) { toast('That does not look like a callsign. Use something like N0CALL-8.'); return; }
+  dlog('rescore', call);
   const r = rescoreSession(s, call, settings.win);
   if (!confirm(`As ${call}: ${r.after.tx} beacon${r.after.tx === 1 ? '' : 's'}, ${r.after.heard} heard by a digipeater repeat so far (before: ${r.before.tx} beacons, ${r.before.heard} heard).\n\nApply this to the drive?`)) return;
   rescoreBusy = true;
@@ -1095,6 +1146,7 @@ async function rescoreDrive(s) {
 }
 function archive(s) {
   if (!s.events.length) return;
+  if (!s.diag) s.diag = diagSince(s, 200);
   drives.push(s);
   while (drives.length > HIST_MAX) drives.shift();
   while (!store.set(HIST_KEY, drives) && drives.length > 1) drives.shift();
@@ -1102,7 +1154,7 @@ function archive(s) {
 function startNewDrive() {
   const n = counts(session.events).tx;
   if (session.events.length && !confirm(`Save this drive (${n} beacon${n === 1 ? '' : 's'}) to History and start a new one?`)) return;
-  archive(session); session = newSession(); saveSession(); closeView(); render(); renderHistory();
+  archive(session); session = newSession(); dlog('new-drive'); saveSession(); closeView(); render(); renderHistory();
 }
 $('bNew').onclick = startNewDrive;
 $('bRescore').onclick = () => rescoreDrive(session);
@@ -1114,7 +1166,7 @@ const EXPORT_FORMATS = {
 };
 function exportSession(s, fmt = 'ndjson') {
   const f = EXPORT_FORMATS[fmt] || EXPORT_FORMATS.ndjson;
-  const blob = new Blob([f.make(s)], { type: f.type });
+  const blob = new Blob([f.make(withDiag(s))], { type: f.type });
   const t0 = new Date(s.events.length ? s.events[0].t : Date.parse(s.started));
   const t1 = new Date(s.events.length ? s.events[s.events.length - 1].t : t0.getTime());
   const p = n => String(n).padStart(2, '0');
@@ -1411,7 +1463,8 @@ function diagLines() {
     'Bluetooth: ' + (linkConnected() ? 'connected' : 'not connected') + (diag.drops ? ', dropped ' + diag.drops + ' time' + (diag.drops === 1 ? '' : 's') : ''),
     'Data from tracker: ' + diag.bytes + ' bytes, ' + diag.packets + ' packets read, ' + diag.bad + ' unreadable' + (diag.lastPkt ? ', last one ' + ago(Date.now() - diag.lastPkt) + ' ago' : ''),
     'Last Bluetooth error: ' + (diag.err || 'none'),
-    'This drive: ' + c.tx + ' beacons, ' + c.heard + ' heard, ' + c.missed + ' not heard, ' + c.rx + ' others'];
+    'This drive: ' + c.tx + ' beacons, ' + c.heard + ' heard, ' + c.missed + ' not heard, ' + c.rx + ' others',
+    'Recent app log (time, what, detail):'].concat(diagLog.slice(-25).map(x => new Date(x.t).toTimeString().slice(0, 8) + ' ' + x.k + (x.d === undefined ? '' : ' ' + (typeof x.d === 'object' ? JSON.stringify(x.d) : x.d))));
 }
 function bugMailto() {
   const lines = ['What I was doing:', '', 'What happened:', '', '---- details (please leave) ----'].concat(diagLines());
@@ -1447,6 +1500,7 @@ $('howto').onclick = ev => { if (ev.target === $('howto')) $('bHowtoOk').onclick
 // ---------- server: health, outage message, iGate hearings ----------
 let apiUp = null;
 function setOutage(kind) {
+  if (kind !== lastOutage) { lastOutage = kind; dlog('server', kind || 'ok'); }
   const el = $('outage');
   el.classList.toggle('on', !!kind); el.classList.toggle('off', kind === 'offline');
   el.textContent = kind === 'down' ? 'We are experiencing technical issues, but we are investigating. Logging on your phone still works; iGate results will catch up when we are back.'
