@@ -249,4 +249,57 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.ok(neg.includes(',-83.5,') && !neg.includes("'-"), neg);
 }
 
+// --- re-score a drive started with the wrong callsign (Settings said -9, the tracker was -8) ---
+{
+  // made-up positions, nowhere real
+  const T0 = Date.UTC(2026, 11, 21, 12, 0, 0);
+  const pos = '=3945.00N/08300.00W>';
+  const ev = (dt, raw, kind) => ({ t: T0 + dt, kind, raw, fix: { lat: 39.75, lon: -83, acc: 5, spd: 10, t: T0 + dt - 300, age: 300 } });
+  const mine = ['N0TEST-8>APLRT1,WIDE1-1:' + pos + 'a', 'N0TEST-8>APLRT1,WIDE1-1:' + pos + 'b', 'N0TEST-8>APLRT1,WIDE1-1:' + pos + 'c'];
+  const sess = { id: 'x', started: '2026-12-21T12:00:00Z', tracker: 'N0TEST-9', events: [
+    ev(0, mine[0], 'rx'),                                                    // own beacon, logged as "other"
+    ev(3000, 'N0TEST-8>APLRT1,N0DIGI-10*,WIDE1-1:' + pos + 'a', 'rx'),       // the digipeater's repeat of beacon 1
+    ev(60000, mine[1], 'rx'),                                                // beacon 2, no repeat
+    ev(120000, mine[2], 'rx'),
+    ev(125000, 'N0TEST-8>APLRT1,N0DIGI-10*,WIDE1-1:' + pos + 'c{abcd}', 'rx'), // repeat with a signal trailer: still matches
+    ev(130000, 'N0OTHR-7>APLRG1,WIDE1-1:' + pos + 'z', 'rx'),                // a different station stays "other"
+    ev(400000, 'N0TEST-8>APLRT1,N0DIGI-10*:' + pos + 'a', 'rx'),             // same text as beacon 1 but far too late to be its repeat
+  ] };
+  const before = JSON.stringify(sess);
+  assert.strictEqual(c.guessCallsign(sess), 'N0TEST-8');
+  const r = c.rescoreSession(sess, ' n0test-8 ');
+  assert.strictEqual(JSON.stringify(sess), before);                          // the original is untouched
+  const d = r.session;
+  assert.strictEqual(d.tracker, 'N0TEST-8');
+  assert.deepStrictEqual(d.events.map(e => e.kind), ['tx', 'echo', 'tx', 'tx', 'echo', 'rx', 'echo']);
+  assert.deepStrictEqual(r.before, { tx: 0, heard: 0 });
+  assert.deepStrictEqual(r.after, { tx: 3, heard: 2 });
+  assert.strictEqual(d.events[0].heard, true);
+  assert.deepStrictEqual(d.events[0].echoes.map(x => [x.by, x.dt]), [[['N0DIGI-10'], 3000]]);
+  assert.strictEqual(d.events[1].matched, T0);
+  assert.strictEqual(d.events[2].heard, false);                              // beacon 2 got no repeat
+  assert.strictEqual(d.events[3].heard, true);
+  assert.strictEqual(d.events[4].rxt && d.events[4].rxt.raw, 'abcd');
+  assert.deepStrictEqual(d.events[5].by, []);                                // the other station: no used digipeater
+  assert.strictEqual(d.events[6].matched, undefined);                        // too late for any beacon
+  assert.strictEqual(d.events[0].fix.age, 300);                              // fixes kept
+  // running it again gives the same answer
+  assert.strictEqual(JSON.stringify(c.rescoreSession(d, 'N0TEST-8').session), JSON.stringify(d));
+  // the other way: as a different callsign the beacons become "others" again and lose their results
+  const back = c.rescoreSession(d, 'N0TEST-9').session;
+  assert.ok(back.events.every(e => e.kind === 'rx'));
+  assert.ok(back.events.every(e => e.body === undefined && e.heard === undefined && e.echoes === undefined));
+  // iGate results already on a beacon that stays a beacon are kept; a wider window can change a match
+  const withGate = JSON.parse(JSON.stringify(d)); withGate.events[2].igates = ['N0GATE-10'];
+  const kept = c.rescoreSession(withGate, 'N0TEST-8').session;
+  assert.deepStrictEqual(kept.events[2].igates, ['N0GATE-10']);
+  assert.strictEqual(c.beaconResult(kept.events[2]), 'heard');
+  assert.strictEqual(c.rescoreSession(sess, 'N0TEST-8', 400).session.events[0].echoes.length, 2);   // 400 s window also takes the late repeat
+  // a line that is not a packet stays as it was; an empty drive is fine
+  const odd = c.rescoreSession({ events: [{ t: 1, kind: 'bad', raw: 'garbage' }, { t: 2, kind: 'rx', raw: 'garbage' }] }, 'N0TEST-8').session;
+  assert.deepStrictEqual(odd.events.map(e => e.kind), ['bad', 'rx']);
+  assert.deepStrictEqual(c.rescoreSession({ events: [] }, 'N0TEST-8').after, { tx: 0, heard: 0 });
+  assert.strictEqual(c.guessCallsign({ events: [] }), '');
+}
+
 console.log('all parser tests passed');

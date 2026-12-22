@@ -267,6 +267,9 @@
         <button class="btn sec" id="bNew">Start a new drive</button>
       </div>
       <div class="btnrow" style="margin-top:8px">
+        <button class="btn sec" id="bRescore">Wrong callsign? Re-score this drive</button>
+      </div>
+      <div class="btnrow" style="margin-top:8px">
         <button class="btn sec" id="bExportCsv">Spreadsheet (CSV)</button>
         <button class="btn sec" id="bExportGpx">Map track (GPX)</button>
       </div>
@@ -708,12 +711,58 @@ function buildDemoSession(startMs) {
   return { id: 'demo', started: new Date(t0).toISOString(), tracker: ME, app: 'demo', events, links: [], demo: true };
 }
 
-if (typeof module !== 'undefined') module.exports = { samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+// ---------- Re-score a saved drive under another callsign ----------
+// A drive started with the wrong callsign in Settings logs the tracker's own beacons as "others" (and its digipeater's repeats too).
+// The raw packets were all saved, so the result can be worked out again: same rules as live, run over the saved lines in time order.
+// Returns a new session; the one passed in is not changed. Link lines and fixes are kept as they are.
+function rescoreSession(sess, call, winSec = 45) {
+  call = String(call || '').trim().toUpperCase();
+  const out = JSON.parse(JSON.stringify(sess));
+  const evs = out.events.slice().sort((a, b) => a.t - b.t);
+  const before = { tx: 0, heard: 0 };
+  for (const e of evs) { if (e.kind === 'tx') { before.tx++; if (beaconResult(e) === 'heard') before.heard++; } }
+  for (const e of evs) {
+    if (e.kind !== 'tx' && e.kind !== 'echo' && e.kind !== 'rx') continue;     // anything else (such as bad lines) stays as it is
+    const keepGates = e.kind === 'tx' ? e.igates : undefined;
+    for (const k of ['by', 'body', 'rxt', 'matched', 'heard', 'echoes', 'igates']) delete e[k];
+    const pkt = parseTnc2(e.raw);
+    if (!pkt) continue;
+    e.kind = classify(pkt, call);
+    if (e.kind === 'tx') { e.body = pkt.info; if (keepGates && keepGates.length) e.igates = keepGates; }
+    else if (e.kind === 'rx') e.by = repeaters(pkt.path);
+  }
+  for (const e of evs) {
+    if (e.kind !== 'echo') continue;
+    const pkt = parseTnc2(e.raw);
+    e.by = repeaters(pkt.path);
+    const rxt = extractRxt(pkt.info);
+    if (rxt) e.rxt = rxt;
+    const body = stripRxt(pkt.info);
+    const tx = evs.filter(x => x.kind === 'tx' && x.t <= e.t && e.t - x.t <= winSec * 1000 && x.body === body).pop();
+    if (tx) { tx.heard = true; tx.echoes = (tx.echoes || []).concat([{ by: e.by, rxt: e.rxt || null, dt: e.t - tx.t }]); e.matched = tx.t; }
+  }
+  for (const e of evs) if (e.kind === 'tx' && e.heard === undefined) e.heard = false;
+  out.events = evs;
+  if (call) out.tracker = call;
+  const after = { tx: 0, heard: 0 };
+  for (const e of evs) { if (e.kind === 'tx') { after.tx++; if (beaconResult(e) === 'heard') after.heard++; } }
+  return { session: out, before, after };
+}
+// The most common sender in a drive: the callsign the tracker really used (its own beacons outnumber everything else).
+function guessCallsign(sess) {
+  const n = {};
+  for (const e of sess.events || []) { const p = parseTnc2(e.raw); if (p && p.src) n[p.src] = (n[p.src] || 0) + 1; }
+  let best = '', top = 0;
+  for (const k of Object.keys(n)) if (n[k] > top) { best = k; top = n[k]; }
+  return best;
+}
+
+if (typeof module !== 'undefined') module.exports = { rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21i';
+const APP_VERSION = 'beta 2026-12-21j';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -983,7 +1032,7 @@ function renderHistory() {
   $('hist').innerHTML = drives.slice().reverse().map(s => {
     const x = sessionSummary(s);
     return `<div class="card sess"><div class="grow"><div>${esc(x.label)}</div><div class="n">${x.c.tx} beacons · ${x.c.heard} heard · ${x.c.missed} not</div></div>
-      <button data-a="view" data-id="${esc(s.id)}">View</button><button data-a="exp" data-id="${esc(s.id)}">Export</button><button data-a="del" data-id="${esc(s.id)}">Delete</button></div>`;
+      <button data-a="view" data-id="${esc(s.id)}">View</button><button data-a="exp" data-id="${esc(s.id)}">Export</button><button data-a="rescore" data-id="${esc(s.id)}">Re-score</button><button data-a="del" data-id="${esc(s.id)}">Delete</button></div>`;
   }).join('');
 }
 $('hist').onclick = ev => {
@@ -991,8 +1040,53 @@ $('hist').onclick = ev => {
   const s = drives.find(x => x.id === b.dataset.id); if (!s) return;
   if (b.dataset.a === 'view') openView(s, sessionSummary(s).label);
   if (b.dataset.a === 'exp') exportSession(s);
+  if (b.dataset.a === 'rescore') rescoreDrive(s);
   if (b.dataset.a === 'del' && confirm('Delete this saved drive from the phone?')) { drives = drives.filter(x => x !== s); store.set(HIST_KEY, drives); renderHistory(); }
 };
+// Re-score a drive under the callsign the tracker really used. The raw packets are in the drive, so nothing is lost;
+// the iGate results are then asked for again from the server (it keeps 7 days of APRS-IS data).
+let rescoreBusy = false;
+async function rescoreDrive(s) {
+  if (rescoreBusy) return;
+  if (!s.events.length) { toast('This drive has no log lines yet.'); return; }
+  const guess = guessCallsign(s) || s.tracker || '';
+  const ans = prompt('Re-score this drive as which tracker callsign (with SSID)?\n\nThe app guessed the most common sender in the drive. Nothing is deleted: the saved packets are read again with this callsign.', guess);
+  if (ans == null) return;
+  const call = ans.trim().toUpperCase();
+  if (!/^[A-Z0-9]{3,6}-\d{1,2}$|^[A-Z0-9]{3,6}$/.test(call)) { toast('That does not look like a callsign. Use something like N0CALL-8.'); return; }
+  const r = rescoreSession(s, call, settings.win);
+  if (!confirm(`As ${call}: ${r.after.tx} beacon${r.after.tx === 1 ? '' : 's'}, ${r.after.heard} heard by a digipeater repeat so far (before: ${r.before.tx} beacons, ${r.before.heard} heard).\n\nApply this to the drive?`)) return;
+  rescoreBusy = true;
+  try {
+    const live = s === session;
+    if (live) { session = r.session; $('call').value = call; try { localStorage.setItem(CALL_KEY, call); } catch (e) {} saveSession(); }
+    else { const i = drives.indexOf(s); if (i >= 0) { drives[i] = r.session; store.set(HIST_KEY, drives); } }
+    const d = live ? session : r.session;
+    if (view && view.session === s) view.session = d;
+    render(); renderHistory();
+    // Ask the server who gated each beacon (it holds the last 7 days).
+    const txs = d.events.filter(e => e.kind === 'tx' && e.body);
+    let note = '';
+    if (txs.length) {
+      const t0 = Math.min(...txs.map(e => e.t)) - 60000, t1 = Math.max(...txs.map(e => e.t)) + 180000;
+      if (t1 - t0 > 7 * 86400000 || Date.now() - t0 > 7 * 86400000) note = 'Digipeater results are updated. This drive is older than 7 days, so the iGate results could not be asked for again.';
+      else {
+        try {
+          const res = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(new Date(t0).toISOString())}&until=${encodeURIComponent(new Date(t1).toISOString())}`);
+          if (res.ok) {
+            const m = matchIgates(txs, res.body.packets || []);
+            for (const [b, list] of m) b.igates = list;
+            if (live) saveSession(); else { store.set(HIST_KEY, drives); }
+            const n = txs.filter(e => beaconResult(e) === 'heard').length;
+            note = `Done: ${txs.length} beacon${txs.length === 1 ? '' : 's'}, ${n} heard (digipeater repeat or iGate), ${txs.length - n} not heard.`;
+          } else note = 'Digipeater results are updated. The server could not be asked about iGates just now; try Re-score again later.';
+        } catch (e) { note = 'Digipeater results are updated. No data connection to ask about iGates; try Re-score again when you are online.'; }
+      }
+    }
+    render(); renderHistory();
+    if (note) toast(note);
+  } finally { rescoreBusy = false; }
+}
 function archive(s) {
   if (!s.events.length) return;
   drives.push(s);
@@ -1005,6 +1099,7 @@ function startNewDrive() {
   archive(session); session = newSession(); saveSession(); closeView(); render(); renderHistory();
 }
 $('bNew').onclick = startNewDrive;
+$('bRescore').onclick = () => rescoreDrive(session);
 $('bMapNew').onclick = startNewDrive;
 const EXPORT_FORMATS = {
   ndjson: { type: 'application/x-ndjson', make: toNdjson },
