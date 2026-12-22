@@ -1,0 +1,37 @@
+{
+ "name": "LoRa APRS Wardriver",
+ "short_name": "Wardriver",
+ "description": "See where your LoRa APRS beacons are heard.",
+ "id": "/wardriver/app/",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#131211",
+ "theme_color": "#131211",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

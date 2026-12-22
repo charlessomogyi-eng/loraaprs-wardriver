@@ -18,6 +18,7 @@ Listens on 127.0.0.1 only; the public reaches it through a Cloudflare Tunnel
                                     days, and the iGates that did the hearing; bbox is optional
 """
 import contextlib
+import heapq
 import json
 import math
 import os
@@ -25,12 +26,17 @@ import re
 import sqlite3
 import threading
 import time
+from array import array
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import opslog
+import rollup
+import signals
+from rollup import AIRBORNE_FT, MAX_AIR_REACH_KM, MAX_REACH_KM, km_between, tile16, used_hops
 
 DB = os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db")
 USAGE_DB = os.environ.get("USAGE_DB", "/var/lib/loraaprs-wardriver/usage.db")
@@ -42,6 +48,7 @@ MAX_RANGE = timedelta(days=7)
 MAX_ROWS = 2000
 VERSION = "loraaprs-wardriver-api 0.1"
 CALL_RE = re.compile(r"^[A-Z0-9]{1,7}(-[A-Z0-9]{1,2})?$")
+LOCAL_RE = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d+)?$")    # a copy of the page running on the developer's own machine
 GRID_RE = re.compile(r"^[A-R]{2}[0-9]{2}$")
 STATS_HOURS = (1, 6, 24)
 STATS_TTL = 300                      # seconds between background refreshes
@@ -50,9 +57,6 @@ BOARD_DAYS = (7, 30)
 BOARD_TTL = {7: 1800, 30: 10800}     # seconds between background refreshes
 BOARD_TOP = 20
 MIN_SQUARES = 2                      # a station needs this many map squares to be ranked
-AIRBORNE_FT = 16000                 # a station that ever reports more than this altitude is a balloon or aircraft, not a drive
-MAX_AIR_REACH_KM = 900              # balloons see much farther: about 480 km to the horizon from 44,000 ft
-MAX_REACH_KM = 200                   # a longer "direct" hit is ignored as a likely error
 _board_cache, _board_lock = {}, threading.Lock()
 COVERAGE_TTL = {7: 900, 30: 3600}    # seconds between background refreshes of the coverage map data
 COVERAGE_MAX_TILES = 20000           # squares in one response; a request can narrow with bbox
@@ -106,9 +110,30 @@ def heard(q):
         return 400, {"error": "since must be before until, at most 7 days apart"}
     with db() as c:
         rows = c.execute(
-            "SELECT rx_utc, q, igate, rf, lat, lon, info FROM packets WHERE src=? AND rx_utc BETWEEN ? AND ? ORDER BY rx_utc LIMIT ?",
+            "SELECT rx_utc, q, igate, rf, lat, lon, info, path FROM packets WHERE src=? AND rx_utc BETWEEN ? AND ? ORDER BY rx_utc LIMIT ?",
             (call, iso(since), iso(until), MAX_ROWS)).fetchall()
-    return 200, {"call": call, "since": iso(since), "until": iso(until), "packets": [dict(r) for r in rows]}
+    packets = [dict(r) for r in rows]
+    for p in packets:
+        p["direct"] = bool(p["rf"]) and not used_hops(p.pop("path"))
+    add_signals(packets, signals.lookup(call, since.timestamp() - 60, until.timestamp() + 60))
+    gates = rollup.positions({p["igate"] for p in packets if p["rf"] and p["igate"]})
+    return 200, {"call": call, "since": iso(since), "until": iso(until), "packets": packets, "igates": gates}
+
+
+def add_signals(packets, rows):
+    """Put the signal strength on the packet it belongs to: same iGate, same text, within a minute. The two connections can
+    see different iGates win the race for one packet, so a signal row that matches nothing is a hearing of its own."""
+    when = [datetime.fromisoformat(p["rx_utc"]).timestamp() for p in packets]
+    for t, igate, direct, rssi, snr, info in rows:
+        near = [(abs(w - t), i) for i, w in enumerate(when)
+                if abs(w - t) <= 60 and packets[i]["igate"] == igate and packets[i]["info"] == info and "rssi" not in packets[i]]
+        if near:
+            packets[min(near)[1]].update(rssi=rssi, snr=snr)
+        else:
+            packets.append({"rx_utc": iso(datetime.fromtimestamp(t, timezone.utc)), "q": "qAR", "igate": igate, "rf": 1, "lat": None,
+                            "lon": None, "info": info, "direct": bool(direct), "rssi": rssi, "snr": snr})
+            when.append(t)
+    packets.sort(key=lambda p: p["rx_utc"])
 
 
 def record_usage(call):
@@ -167,7 +192,7 @@ def compute_stats(hours):
                 n_rf += 1; per_hour_rf[h] += 1
                 if ig: igate_rf[ig] += 1
             # A used hop ends in *; TCPIP*/TCPXX* mark internet-originated packets, not a digipeater.
-            used = [x[:-1] for x in (path or "").split(",") if x.endswith("*") and not x.startswith(("TCPIP", "TCPXX"))]
+            used = used_hops(path)
             if used:
                 n_digi += 1
                 for d in used:
@@ -180,8 +205,11 @@ def compute_stats(hours):
         new = []
         age_h = (now - parse_time(oldest, now)).total_seconds() / 3600 if oldest else 0
         if age_h >= hours + 24:      # only meaningful with at least a day of history before the window
-            new = [r[0] for r in c.execute(
-                "SELECT src FROM packets GROUP BY src HAVING MIN(rx_utc) > ? ORDER BY MIN(rx_utc) DESC LIMIT 50", (iso(start),))]
+            try:
+                with contextlib.closing(rollup.connect(readonly=True)) as r:
+                    new = [x[0] for x in r.execute("SELECT src FROM stations WHERE first > ? ORDER BY first DESC LIMIT 50", (int(start.timestamp()),))]
+            except sqlite3.Error:
+                pass                 # the summary is still being built
     for src, v in last.items():
         if v:
             g = grid4(v[1], v[2])
@@ -272,48 +300,22 @@ def stats_refresher():
 
 
 # ---------------------------------------------------------------- leaderboard
-def tile16(lat, lon):
-    """Web-mercator tile at zoom 16: the same map squares the phone page colors."""
-    n = 1 << 16
-    lr = math.radians(lat)
-    return int((lon + 180) / 360 * n), int((1 - math.log(math.tan(lr) + 1 / math.cos(lr)) / math.pi) / 2 * n)
-
-
-def km_between(lat1, lon1, lat2, lon2):
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
-    return 12742 * math.asin(math.sqrt(a))
-
-
 def _rank(rows, key, minimum):
     """Sorted copy: best first, ties broken by callsign so the order is stable."""
     return sorted((r for r in rows if r[key] >= minimum), key=lambda r: (-r[key], r["call"]))
 
 
-def _board_view(acc):
-    rows = []
-    for c, a in acc.items():
-        # One odd position (a GPS jump, a wrong iGate location) must not win: an iGate has to have heard the station
-        # directly at least twice, and the second-longest of those hits counts.
-        best = max(((h[1], ig) for ig, h in a["hits"].items() if len(h) >= 2), default=(0.0, None))
-        rows.append({"call": c, "squares": len(a["tiles"]), "igates": len(a["igates"]),
-                     "reach_km": round(best[0], 1), "reach_igate": best[1]})
+def _board_view(rows):
     return {"stations": len(rows),
             "explorer": _rank(rows, "squares", MIN_SQUARES),
             "reach": _rank(rows, "reach_km", 0.1),
             "igates": _rank(rows, "igates", 2)}
 
 
-def _air_view(acc):
-    """Balloons and aircraft: farthest direct hit only. Same rule as for cars: one iGate, heard directly twice."""
-    rows = []
-    for c, a in acc.items():
-        best = max(((h[1], ig) for ig, h in a["hits"].items() if len(h) >= 2), default=(0.0, None))
-        rows.append({"call": c, "reach_km": round(best[0], 1), "reach_igate": best[1], "alt_ft": a["alt"]})
-    return _rank(rows, "reach_km", 0.1)
-
-
-ALT_RE = re.compile(r"/A=(-?\d{6})")      # altitude in feet, as in /A=044446
+def _best_reach(hits):
+    """One odd position (a GPS jump, a wrong iGate location) must not win: an iGate has to have heard the station directly
+    at least twice, and the second-longest of those hits counts."""
+    return max(((sorted(h)[-2], ig) for ig, h in hits.items() if len(h) >= 2), default=(0.0, None))
 
 
 def compute_board(days):
@@ -322,84 +324,76 @@ def compute_board(days):
     Only packets an iGate heard on RF (and so put on APRS-IS with a position) can be counted. Stations that never moved more
     than about 500 m are left out, which removes iGates and fixed stations. The app users' board (callsigns in the
     usage log) uses the same numbers but ranks only people who have used the phone app. Stations that reported an
-    altitude above AIRBORNE_FT are balloons or aircraft: they get their own board (farthest direct hit)."""
+    altitude above AIRBORNE_FT are balloons or aircraft: they get their own board (farthest direct hit).
+    It reads the running summary (rollup.py), one station at a time, so memory stays small however long the history is."""
+    rollup.catch_up(DB, pause=0.02)
     now = datetime.now(timezone.utc)
-    start = iso(now - timedelta(days=days))
+    start = int((now - timedelta(days=days)).timestamp())
+    day0 = (now - timedelta(days=days)).strftime("%Y-%m-%d")
     t0 = time.time()
-    all_acc, grid_acc = {}, defaultdict(dict)
-    air_all, air_grid = {}, defaultdict(dict)
     apps = app_calls()                                 # callsigns that have used the phone app
-    app_acc, app_grid = {}, defaultdict(dict)
-    igpos = {}
+    all_rows, grid_rows, app_rows, app_grid = [], defaultdict(list), [], defaultdict(list)
+    air_all, air_grid = [], defaultdict(list)
 
-    def ig_position(call):
-        if call not in igpos:
-            r = c.execute("SELECT lat, lon FROM packets WHERE src=? AND lat IS NOT NULL ORDER BY rx_utc DESC LIMIT 1", (call,)).fetchone()
-            igpos[call] = (r[0], r[1]) if r else None
-        return igpos[call]
+    def finish(src, rows):
+        """rows: (iGate, x, y, direct packets, lat, lon) of one station"""
+        alt = alts.get(src, 0)
+        air = alt > AIRBORNE_FT
+        whole, by_grid = [set(), set(), {}], defaultdict(lambda: [set(), set(), {}])       # squares, iGates, direct hits per iGate
+        for ig, x, y, direct, lat, lon in rows:
+            g = grid4(lat, lon)
+            parts = [whole] + ([by_grid[g]] if g else [])
+            dist = []
+            if direct and ig in pos:
+                d = km_between(lat, lon, *pos[ig])
+                if d <= (MAX_AIR_REACH_KM if air else MAX_REACH_KM):
+                    dist = [d] * min(direct, 2)
+            for a in parts:
+                a[0].add((x, y)); a[1].add(ig)
+                if dist:
+                    a[2].setdefault(ig, []).extend(dist)
 
-    def add(acc, src, tile, ig, dist):
-        a = acc.get(src)
-        if a is None:
-            a = acc[src] = {"tiles": set(), "igates": set(), "hits": {}}
-        a["tiles"].add(tile); a["igates"].add(ig)
-        if dist is not None:
-            h = a["hits"].setdefault(ig, [])          # the two longest direct hits per iGate
-            h.append(dist); h.sort(reverse=True); del h[2:]
+        def row(a):
+            reach, ig = _best_reach(a[2])
+            r = {"call": src, "reach_km": round(reach, 1), "reach_igate": ig}
+            r.update({"alt_ft": alt} if air else {"squares": len(a[0]), "igates": len(a[1])})
+            return r
 
-    def add_air(acc, src, ig, dist, alt):
-        a = acc.get(src)
-        if a is None:
-            a = acc[src] = {"hits": {}, "alt": 0}
-        a["alt"] = max(a["alt"], alt)
-        if dist is not None:
-            h = a["hits"].setdefault(ig, [])
-            h.append(dist); h.sort(reverse=True); del h[2:]
+        (air_all if air else all_rows).append(row(whole))
+        for g, a in by_grid.items():
+            (air_grid if air else grid_rows)[g].append(row(a))
+        if src in apps and not air:                    # the same numbers again, for the app users' own board
+            app_rows.append(row(whole))
+            for g, a in by_grid.items():
+                app_grid[g].append(row(a))
 
+    with contextlib.closing(rollup.connect(readonly=True)) as c:
+        pos = {r[0]: (r[1], r[2]) for r in c.execute("SELECT src, lat, lon FROM stations WHERE lat IS NOT NULL")}
+        alts = {r[0]: r[1] for r in c.execute("SELECT src, alt FROM stations WHERE alt > ?", (AIRBORNE_FT,))}
+        cur, rows = None, []
+        for src, *r in c.execute(
+                "SELECT src, ig, x, y, SUM(direct), lat, lon FROM hits WHERE day >= ? AND last > ? AND src IN ("
+                "SELECT src FROM hits WHERE day >= ? AND last > ? GROUP BY src HAVING MAX(lat)-MIN(lat) > 0.004 OR MAX(lon)-MIN(lon) > 0.005) "
+                "GROUP BY src, ig, x, y ORDER BY src", (day0, start, day0, start)):
+            if src != cur:
+                if rows:
+                    finish(cur, rows)
+                cur, rows = src, []
+            rows.append(r)
+        if rows:
+            finish(cur, rows)
+    age = history_days(days)
+    return {"days": days, "updated": iso(now), "history_days": age, "took_s": round(time.time() - t0, 2), "all": _board_view(all_rows),
+            "grids": {g: _board_view(a) for g, a in grid_rows.items()},
+            "app": _board_view(app_rows), "app_grids": {g: _board_view(a) for g, a in app_grid.items()},
+            "air": _rank(air_all, "reach_km", 0.1), "air_grids": {g: _rank(a, "reach_km", 0.1) for g, a in air_grid.items()}}
+
+
+def history_days(limit):
+    now = datetime.now(timezone.utc)
     with db() as c:
         oldest = c.execute("SELECT MIN(rx_utc) FROM packets").fetchone()[0]
-        movers = [r[0] for r in c.execute(
-            "SELECT src FROM packets WHERE rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL "
-            "GROUP BY src HAVING MAX(lat)-MIN(lat) > 0.004 OR MAX(lon)-MIN(lon) > 0.005", (start,))]
-        for src in movers:
-            rows = c.execute(
-                "SELECT path, igate, lat, lon, info FROM packets WHERE src=? AND rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL",
-                (src, start)).fetchall()
-            alts = [int(m.group(1)) for r in rows if (m := ALT_RE.search(r[4] or ""))]
-            alt = max(alts, default=0)
-            air = alt > AIRBORNE_FT                # a balloon or aircraft: own board, not part of the drive boards
-            for path, ig, lat, lon, _info in rows:
-                if abs(lat) > 85 or abs(lon) >= 180:
-                    continue
-                dist = None
-                used = [x for x in (path or "").split(",") if x.endswith("*") and not x.startswith(("TCPIP", "TCPXX"))]
-                if not used:                       # heard by the iGate directly, no digipeater in between
-                    pos = ig_position(ig)
-                    if pos:
-                        d = km_between(lat, lon, pos[0], pos[1])
-                        if d <= (MAX_AIR_REACH_KM if air else MAX_REACH_KM):
-                            dist = d
-                g = grid4(lat, lon)
-                if air:
-                    add_air(air_all, src, ig, dist, alt)
-                    if g:
-                        add_air(air_grid[g], src, ig, dist, alt)
-                    continue
-                tile = tile16(lat, lon)
-                add(all_acc, src, tile, ig, dist)
-                if g:
-                    add(grid_acc[g], src, tile, ig, dist)
-                if src in apps:                    # the same numbers again, for the app users' own board
-                    add(app_acc, src, tile, ig, dist)
-                    if g:
-                        add(app_grid[g], src, tile, ig, dist)
-    age_days = (now - parse_time(oldest, now)).total_seconds() / 86400 if oldest else 0
-    out = {"days": days, "updated": iso(now), "history_days": round(min(age_days, days), 1),
-           "took_s": round(time.time() - t0, 2), "all": _board_view(all_acc),
-           "grids": {g: _board_view(a) for g, a in grid_acc.items()},
-           "app": _board_view(app_acc), "app_grids": {g: _board_view(a) for g, a in app_grid.items()},
-           "air": _air_view(air_all), "air_grids": {g: _air_view(a) for g, a in air_grid.items()}}
-    return out
+    return round(min((now - parse_time(oldest, now)).total_seconds() / 86400, limit), 1) if oldest else 0
 
 
 def refresh_board(days):
@@ -419,6 +413,9 @@ def board_refresher():
 
 
 # ---------------------------------------------------------------- coverage map
+COV_COLS = ["x", "y", "stations", "igates", "direct", "last"]
+
+
 def compute_coverage(days):
     """Map squares (web-mercator zoom 16, about 600 m) where an iGate heard a station on RF, over the last `days`.
 
@@ -426,61 +423,25 @@ def compute_coverage(days):
     on the internet with a position. A missing square means nothing was reported, not that there is no coverage.
     Balloons and aircraft (altitude above AIRBORNE_FT) are left out, and so is a direct hit more than MAX_REACH_KM
     from the iGate that heard it (a likely bad position). Callsigns of the stations heard are not published, only
-    counts; the iGates are listed with the position they beacon."""
+    counts; the iGates are listed with the position they beacon. The squares are kept as one flat list of numbers,
+    in map order (y, then x), which takes a small fraction of the memory of one object per square."""
+    rollup.catch_up(DB, pause=0.02)
     now = datetime.now(timezone.utc)
-    start = iso(now - timedelta(days=days))
     t0 = time.time()
-    tiles = {}                         # (x, y) -> [stations, iGates, direct hits, newest rx_utc]
-    ig_tiles, ig_packets = defaultdict(set), Counter()
-    stations = set()
-    igpos = {}
-    with db() as c:
-        oldest = c.execute("SELECT MIN(rx_utc) FROM packets").fetchone()[0]
-
-        def ig_position(call):
-            if call not in igpos:
-                r = c.execute("SELECT lat, lon FROM packets WHERE src=? AND lat IS NOT NULL ORDER BY rx_utc DESC LIMIT 1", (call,)).fetchone()
-                igpos[call] = (r[0], r[1]) if r else None
-            return igpos[call]
-
-        air = set()
-        for src, info in c.execute(
-                "SELECT src, info FROM packets WHERE rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL AND info LIKE '%/A=%'", (start,)):
-            m = ALT_RE.search(info or "")
-            if m and int(m.group(1)) > AIRBORNE_FT:
-                air.add(src)
-        for rx, src, path, ig, lat, lon in c.execute(
-                "SELECT rx_utc, src, path, igate, lat, lon FROM packets WHERE rx_utc > ? AND rf=1 AND lat IS NOT NULL AND igate IS NOT NULL", (start,)):
-            if src in air or abs(lat) > 85 or abs(lon) >= 180:
-                continue
-            used = [x for x in (path or "").split(",") if x.endswith("*") and not x.startswith(("TCPIP", "TCPXX"))]
-            if not used:                   # heard by the iGate directly
-                pos = ig_position(ig)
-                if pos and km_between(lat, lon, pos[0], pos[1]) > MAX_REACH_KM:
-                    continue
-            key = tile16(lat, lon)
-            t = tiles.get(key)
-            if t is None:
-                t = tiles[key] = [set(), set(), 0, rx]
-            t[0].add(src); t[1].add(ig)
-            if not used:
-                t[2] += 1
-            if rx > t[3]:
-                t[3] = rx
-            stations.add(src)
-            ig_tiles[ig].add(key); ig_packets[ig] += 1
-        igates = []
-        for ig, ts in sorted(ig_tiles.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:COVERAGE_MAX_IGATES]:
-            pos = ig_position(ig)
-            if pos and abs(pos[0]) <= 85 and abs(pos[1]) < 180:
-                igates.append({"call": ig, "lat": round(pos[0], 4), "lon": round(pos[1], 4),
-                               "squares": len(ts), "packets": ig_packets[ig]})
-    rows = [[x, y, len(v[0]), len(v[1]), v[2], int(parse_time(v[3], now).timestamp())] for (x, y), v in tiles.items()]
-    rows.sort(key=lambda r: (r[1], r[0]))
-    age_days = (now - parse_time(oldest, now)).total_seconds() / 86400 if oldest else 0
-    return {"days": days, "updated": iso(now), "history_days": round(min(age_days, days), 1), "zoom": 16,
-            "took_s": round(time.time() - t0, 2), "stations": len(stations), "squares": len(rows),
-            "columns": ["x", "y", "stations", "igates", "direct", "last"], "tiles": rows, "igates": igates}
+    where = "day >= ? AND last > ? AND src NOT IN (SELECT src FROM stations WHERE alt > ?)"
+    args = ((now - timedelta(days=days)).strftime("%Y-%m-%d"), int((now - timedelta(days=days)).timestamp()), AIRBORNE_FT)
+    flat = array("q")
+    with contextlib.closing(rollup.connect(readonly=True)) as c:
+        for r in c.execute(f"SELECT x, y, COUNT(DISTINCT src), COUNT(DISTINCT ig), SUM(direct), MAX(last) FROM hits WHERE {where} "
+                           "GROUP BY y, x ORDER BY y, x", args):
+            flat.extend(r)
+        stations = c.execute(f"SELECT COUNT(DISTINCT src) FROM hits WHERE {where}", args).fetchone()[0]
+        igates = [{"call": ig, "lat": round(lat, 4), "lon": round(lon, 4), "squares": sq, "packets": n} for ig, sq, n, lat, lon in c.execute(
+            f"SELECT g.ig, g.sq, g.n, s.lat, s.lon FROM (SELECT ig, COUNT(DISTINCT x * 65536 + y) sq, SUM(n) n FROM hits WHERE {where} GROUP BY ig) g "
+            "JOIN stations s ON s.src = g.ig WHERE s.lat IS NOT NULL AND ABS(s.lat) <= 85 AND ABS(s.lon) < 180 ORDER BY g.sq DESC, g.ig", args)]
+    return {"days": days, "updated": iso(now), "history_days": history_days(days), "zoom": 16,
+            "took_s": round(time.time() - t0, 2), "stations": stations, "squares": len(flat) // 6,
+            "columns": COV_COLS, "tiles": flat, "ys": flat[1::6], "igates": igates}
 
 
 def refresh_coverage(days):
@@ -522,18 +483,20 @@ def coverage(q):
     if not hit:
         return 200, {"ready": False, "days": days}
     data = hit[1]
-    tiles = data["tiles"]
-    if box:
-        tiles = [r for r in tiles if box[0] <= r[0] <= box[2] and box[1] <= r[1] <= box[3]]
-    shown = len(tiles)
+    flat, ys = data["tiles"], data["ys"]
+    lo, hi = (bisect_left(ys, box[1]), bisect_right(ys, box[3])) if box else (0, len(ys))
+    idx = [i for i in range(lo, hi) if box[0] <= flat[i * 6] <= box[2]] if box else range(lo, hi)
+    shown = len(idx)
     truncated = shown > COVERAGE_MAX_TILES
     if truncated:                    # keep the squares seen by the most stations, in map order
-        tiles = sorted(sorted(tiles, key=lambda r: (-r[2], -r[3], r[1], r[0]))[:COVERAGE_MAX_TILES], key=lambda r: (r[1], r[0]))
-    out = {k: v for k, v in data.items() if k != "tiles"}
-    out.update({"ready": True, "tiles": tiles, "in_view": shown, "truncated": truncated})
-    if box:
+        idx = sorted(heapq.nsmallest(COVERAGE_MAX_TILES, idx, key=lambda i: (-flat[i * 6 + 2], -flat[i * 6 + 5], i)))
+    out = {k: v for k, v in data.items() if k not in ("tiles", "ys")}
+    out.update({"ready": True, "tiles": [list(flat[i * 6:i * 6 + 6]) for i in idx], "in_view": shown, "truncated": truncated})
+    gates = data["igates"]
+    if box:                          # first the ones in view, then the limit: otherwise only the world's busiest are ever listed
         w, s, e, n = (float(v) for v in raw.split(","))
-        out["igates"] = [g for g in data["igates"] if w <= g["lon"] <= e and s <= g["lat"] <= n]
+        gates = [g for g in gates if w <= g["lon"] <= e and s <= g["lat"] <= n]
+    out["igates"] = gates[:COVERAGE_MAX_IGATES]
     return 200, out
 
 
@@ -605,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def cors(self):
         origin = self.headers.get("Origin", "")
-        if origin in ORIGINS or origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+        if origin in ORIGINS or LOCAL_RE.match(origin):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 

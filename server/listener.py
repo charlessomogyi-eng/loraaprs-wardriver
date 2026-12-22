@@ -17,10 +17,12 @@ import re
 import socket
 import sqlite3
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
 import opslog
+import signals
 
 CONFIG = {
     # Login callsign for APRS-IS. Read-only (passcode -1), so it is not used to send.
@@ -176,6 +178,8 @@ def listen(cfg):
     cur_min, m_pk, m_rf = int(time.time() // 60), 0, 0       # packets stored in the current minute, for the operations log
     opslog.event("listener", "info", f"started {VERSION}, {cfg['server']}:{cfg['port']} filter {cfg['filter']}")
     sd_notify("READY=1")
+    if signals.HOST:                                         # signal strength from iGates that report it: optional, on its own connection
+        threading.Thread(target=signals.run, args=(cfg["login"], cfg["filter"], cfg["keep_days"]), daemon=True).start()
     while True:
         try:
             log(f"connecting to {cfg['server']}:{cfg['port']} filter {cfg['filter']}")

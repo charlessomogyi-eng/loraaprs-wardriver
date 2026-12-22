@@ -76,7 +76,7 @@
         <li><b>The log stays on your phone.</b> Your drive is never uploaded. To show which iGates heard you, the page asks our server about your tracker's callsign, and the server keeps a short usage log of callsign, first and last time seen and a request count, and for 14 days a troubleshooting log of each request (time, the callsign asked about and how many packets came back). It does not store your position or your IP address. You can export a drive as an NDJSON file (one line per event) and open it again later to play it back.</li>
       </ul>
       <div class="callout"><b>It does not transmit.</b> The tracker sends its own beacons, so the tracker needs its own GPS fix (or another way to beacon). A T3 set up the phone-GPS way, with GPS disabled, will not beacon on its own and gives you nothing to log.</div>
-      <div class="callout"><b>Red does not mean nobody heard you.</b> An iGate may have picked it up without repeating it. Checking that against the internet side is planned for the server, not built yet.</div>
+      <div class="callout"><b>Red does not mean nobody heard you.</b> It means no digipeater repeat reached your tracker and no iGate put the beacon on the internet. A station that only listens leaves no trace. While you have no data connection a beacon stays amber, and the page asks again later.</div>
     </section>
 
     <section id="need" class="part">
@@ -85,7 +85,7 @@
         <li><b>An amateur radio license.</b><span>Your callsign goes out in every beacon.</span></li>
         <li><b>A tracker with GPS.</b><span>Built for a LILYGO T-Deck Plus (433 MHz) running the F4MLV tracker firmware, a fork of the CA2RXU project. That is what we test with: it works as a plain tracker, and a nearby iGate hears it. A LILYGO T3 on the CA2RXU tracker firmware, set to Bluetooth LE and KISS, also connects. Other trackers with Bluetooth LE may work if they speak KISS or plain text packets, but that is untested. Meshtastic and MeshCore radios can show up in Chrome's list, but they are not LoRa APRS trackers and will not work here. Parts are on the <a href="/shop/">shopping list</a>.</span></li>
         <li><b>An Android phone with Chrome.</b><span>The wardriver uses Web Bluetooth, which Chrome on Android supports. iPhones do not support it in the browser. A native app is on the roadmap.</span></li>
-        <li><b>A digipeater or other repeater in range.</b><span>Green dots need a station that repeats your beacon. Without one, every dot will be red. See who is on the air near you on <a href="https://aprs.fi">aprs.fi</a>: its developer says almost all LoRa devices use a destination callsign starting with APL, so a filter on that finds most of them.</span></li>
+        <li><b>A digipeater or other repeater in range.</b><span>Green dots need a station that repeats your beacon. An iGate within range works too, while your phone has a data connection. With neither, every dot will be red. See who is on the air near you on <a href="https://aprs.fi">aprs.fi</a>: its developer says almost all LoRa devices use a destination callsign starting with APL, so a filter on that finds most of them.</span></li>
       </ul>
       <p style="margin-top:14px">New to the radio side? Start with <a href="/getting-started/#basics">the basics</a> and <a href="/getting-started/#home">building a home station</a>.</p>
     </section>
@@ -112,7 +112,7 @@
         <li><b>Wi-Fi.</b> Keep the tracker's Wi-Fi off. On the T-Deck, Wi-Fi and Bluetooth cannot run at the same time (read from the firmware source).</li>
         <li><b>Bluetooth is off after every restart.</b> On the T-Deck, tap SET, then Bluetooth, and flip the switch each time you power it on. Its status goes from OFF to Waiting, then Connected. The "Enable Bluetooth" setting in the web config is saved but does not start it at boot (we saw this on our T-Deck).</li>
         <li><b>Your own beacons reach the page.</b> The T-Deck firmware passes the beacons it transmits, and the repeats it hears, to the phone over Bluetooth. That is how the wardriver sees them, and we have seen it work. Enter the tracker's exact callsign, SSID included.</li>
-        <li><b>No signal strength over Bluetooth.</b> The link carries the packet, not the RSSI or SNR the tracker measured. You see those on the tracker's screen. The log shows signal numbers only when a repeater adds an RXT report to the echo.</li>
+        <li><b>No signal strength over Bluetooth.</b> The link carries the packet, not the RSSI or SNR the tracker measured. You see those on the tracker's screen. The log shows signal numbers when a repeater adds an RXT report to the echo, or when the iGate that heard you reports them to APRS-IS (experimental: few iGates do this yet).</li>
         <li><b>Bluetooth may sleep when idle.</b> The firmware has an idle power-saving mode. We have not verified when it kicks in. If the link drops, flip the switch off and on again.</li>
         <li><b>Name.</b> The default Bluetooth name is <code>LoRaTracker</code>, and you can change it in the web config. Chrome's picker lists any device that offers the KISS or text service, under whatever name you gave it, so every tracker can have its own name. Ours showed up as <code>LoRaTracker8</code>.</li>
       </ul>
@@ -140,7 +140,7 @@
         <li><b>Drive with the Map tab open</b><span>Each beacon colors a square: amber is waiting for an answer, green is heard, red is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</span></li>
         <li><b>Leave the phone alone while you move</b><span>If Bluetooth drops, the phone beeps and the page retries by itself for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap Connect again. If it will not come back, check the Bluetooth switch on the tracker.</span></li>
         <li><b>Stopping or walking away</b><span>On the Connect tab tap Disconnect, so the page does not keep chasing a link that is gone. The tracker keeps running on its own, and the page records nothing while you are away. Back in the car, tap Connect again. If the drive has been quiet for more than 10 minutes, the page asks whether to continue this drive (the same map keeps growing) or start a new one (this one is saved first).</span></li>
-        <li><b>Save and review your drive</b><span>Open the History tab. The This drive card shows your totals. Tap Export whole drive to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. Start a new drive saves this one under Saved drives and begins a clear one. On a saved drive, View shows it on the map and plays it back, Export saves its file, and Delete removes it. Open file brings an exported file back. Under Export whole drive, Spreadsheet (CSV) saves one row per beacon for a spreadsheet, and Map track (GPX) saves the route and a pin for each beacon for other mapping apps. Drives live only on this phone, so export the ones you want to keep.</span></li>
+        <li><b>Save and review your drive</b><span>Open the History tab. The This drive card shows your totals. Tap Export whole drive to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. To compare two antennas, drive the same route twice, give each drive a note, and use Compare two drives lower on the History tab. Start a new drive saves this one under Saved drives and begins a clear one. On a saved drive, View shows it on the map and plays it back, Export saves its file, and Delete removes it. Open file brings an exported file back. Under Export whole drive, Spreadsheet (CSV) saves one row per beacon for a spreadsheet, and Map track (GPX) saves the route and a pin for each beacon for other mapping apps. Drives live only on this phone, so export the ones you want to keep.</span></li>
       </ol>
       <p class="sub" style="margin-top:14px">These same steps are in the app: tap the <b>?</b> button at the top, or <b>Step-by-step instructions</b> on the Connect tab.</p>
       <div class="callout" style="margin-top:18px"><b>Expect a few dots, not a flood.</b> An 80-character packet takes about 3 seconds on the air at SF12 on a shared channel, and the dots follow your tracker's beacon rate. Beacon sparingly and keep the path short, as the <a href="/getting-started/#habits">good habits</a> say.</div>
@@ -155,7 +155,7 @@
         <span><i style="background:#d9534f"></i>Not heard</span>
         <span><i style="background:#5b9bd5"></i>Beacon sent, waiting</span>
       </div>
-      <p class="sub" style="margin-top:14px">A red dot means nobody repeated the beacon in a way your tracker could hear. It does not prove nobody received it.</p>
+      <p class="sub" style="margin-top:14px">A red dot means nobody repeated the beacon in a way your tracker could hear, and no iGate reported it. It does not prove nobody received it.</p>
       <p class="sub">Want to see where LoRa APRS stations have been heard by anyone, not only on your drives? Try the <a href="/wardriver/coverage/">community coverage map (beta)</a>. It is built from what APRS-IS shows, so it has a square only where an iGate reported a station.</p>
     </section>
 
@@ -181,8 +181,6 @@
     <section id="next" class="part">
       <h2>What is next</h2>
       <ul class="plain">
-        <li>A server that matches your beacons against what iGates heard, so red dots can be told apart.</li>
-        <li>A map in the page, redesigned to match this site.</li>
         <li>A native Android app that keeps logging with the screen off, and one for iPhone.</li>
         <li>Drawing your drives on top of the <a href="/rfplanner/">RF planner</a>'s predicted coverage, to compare it against what you measured.</li>
       </ul>

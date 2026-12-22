@@ -10,16 +10,15 @@ digipeater would help most.
 
 > **Status: beta.** Please report bugs, issues and concerns to wardriver@loraaprs.io,
 > or join the [LoRa APRS Wardriver App Discord](https://discord.gg/VEKyqNhhMf) for help and to share your drives.
-> The phone page has been tested on the bench
-> with a T-Deck Plus (F4MLV firmware): Bluetooth link, own beacons, other stations,
-> and a green beacon from a real digipeater repeat. It has not been on a real drive yet.
+> The phone page has been on several real drives with a T-Deck Plus (F4MLV firmware) on 433.775 MHz,
+> with beacons heard by a digipeater and by an iGate. Other trackers and places are not tested yet.
 
 ## What's here
 
 | Path | What it is |
 |---|---|
 | `site/wardriver/index.html` | The wardriver guide |
-| `site/wardriver/app/index.html` | Single-file phone page (Chrome on Android, Web Bluetooth). Tabs: Map, Log, History, Connect, Settings. Connects to a tracker over BLE, logs beacons with GPS, matches digi repeats, colors coverage squares on a MapLibre map, exports and replays drives as NDJSON. |
+| `site/wardriver/app/index.html` | Single-file phone page (Chrome on Android, Web Bluetooth). Tabs: Map, Log, History, Connect, Settings. Connects to a tracker over BLE, logs beacons with GPS, matches digi repeats, colors coverage squares on a MapLibre map, exports and replays drives as NDJSON, CSV and GPX, and compares two drives (for example two antennas on one route). |
 | `test/parser.test.js` | Tests for the pure code inside the page: KISS / AX.25 / RXT parsing, APRS positions, coverage squares, NDJSON. Run `node test/parser.test.js`. |
 | Stats tab | Network overview from the server (`/v1/stats`): packets, stations, iGates, packets per hour, busiest iGates, digipeaters and stations, software, stations in your own grid square. |
 | `site/wardriver/app/sw.js` | Offline copy: saves the page and the map library so the page opens without a connection. The network always comes first, so updates are never held back. |
@@ -27,13 +26,13 @@ digipeater would help most.
 | `site/wardriver/og.png` | 1200x630 preview image shown when the page link is shared |
 | `wrangler.jsonc` | Cloudflare Worker config (static files only) |
 
-## How it works (planned)
+## How it works
 
-1. **Phone page** (built, bench-tested with a T-Deck Plus): connects to the tracker over
+1. **Phone page** (built): connects to the tracker over
    Bluetooth, records each beacon with GPS, and shows green/red live from digi echoes.
 2. **Server** (running, see [server/](server/)): a read-only APRS-IS listener that records
    which beacons reached the internet through an RF iGate, and an API the phone page asks.
-   A public coverage map comes next.
+   It also feeds a public [coverage map](https://loraaprs.io/wardriver/coverage/).
 3. **Native Android app** (later): for screen-off, background logging.
 
 ## Announcements

@@ -211,8 +211,8 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   const csv = c.toCsv(d), rows = csv.trim().split('\r\n');
   const txs = d.events.filter(e => e.kind === 'tx');
   assert.strictEqual(rows.length, txs.length + 1);               // a header and one row per beacon
-  assert.strictEqual(rows[0].split(',').length, 10);
-  assert.ok(rows.slice(1).every(r => r.split(',').length === 10));
+  assert.strictEqual(rows[0].split(',').length, 13);
+  assert.ok(rows.slice(1).every(r => r.split(',').length === 13));
   const heard = txs.filter(e => c.beaconResult(e) === 'heard').length;
   assert.strictEqual(rows.filter(r => r.includes(',heard,')).length, heard);
   assert.ok(rows[1].startsWith('2026-01-01T15:00:00.000Z,'));
@@ -221,7 +221,7 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
     fix: { lat: 1, lon: 2, acc: 5, spd: 10, t: 1, age: 0 } }] };
   const er = c.toCsv(evil).trim().split('\r\n')[1];
   assert.ok(er.includes("'=cmd|x") && er.includes('"A,""B"""'), er);
-  assert.ok(er.includes(',36,') && er.endsWith(',2.5'), er);       // 10 m/s is 36 km/h; first repeat 2.5 s after the beacon
+  assert.ok(er.includes(',36,') && er.endsWith(',2.5,,,'), er);       // 10 m/s is 36 km/h; first repeat 2.5 s after the beacon
   // a beacon with no position at all still gets a row, with empty position cells
   assert.ok(c.toCsv({ events: [{ t: 5, kind: 'tx' }] }).trim().split('\r\n')[1].includes(',,,,,,pending,,,'));
   const gpx = c.toGpx(d);
@@ -362,6 +362,39 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.strictEqual(c.linkBarState({ t: now }, false, true).level, 'warn');
   const bar = c.linkBarState({ t: new Date(2026, 11, 22, 11, 53, 40).getTime() }, false, false);
   assert.ok(bar.show && bar.level === 'bad' && bar.text.includes('since 11:53') && bar.text.includes('Tap here to reconnect'));
+}
+
+// --- one hearing is one beacon, "not heard" waits for the server, drive summary and comparison ---
+{
+  const T = Date.UTC(2026, 0, 1), same = '=/abcdefgh>x', at = s => new Date(T + s * 1000).toISOString();
+  const parked = [0, 15, 30, 45].map(s => ({ t: T + s * 1000, kind: 'tx', body: same }));
+  let m = c.matchHearings(parked, [{ rf: 1, igate: 'G-10', rx_utc: at(32), info: same, direct: true, rssi: -101, snr: 2.5 }]);
+  assert.strictEqual(m.size, 1);                                  // a parked tracker repeats itself: one packet must not turn four beacons green
+  assert.deepStrictEqual(m.get(parked[2]), [{ call: 'G-10', direct: true, rssi: -101, snr: 2.5 }]);
+  m = c.matchHearings(parked, [32, 47].map(s => ({ rf: 1, igate: 'G-10', rx_utc: at(s), info: same })));
+  assert.ok(m.size === 2 && m.has(parked[2]) && m.has(parked[3]));
+  m = c.matchHearings(parked, [{ rf: 1, igate: 'G-10', rx_utc: at(32), info: same, direct: false, rssi: -60 }]);
+  assert.deepStrictEqual(m.get(parked[2]), [{ call: 'G-10', direct: false }]);     // that signal is the digipeater's, not ours
+  const late = [0, 1, 2].map(i => ({ t: T + 600000 + i, kind: 'tx', body: same, fix: { t: T, age: 600000 } }));   // logged together after a pause
+  assert.strictEqual(c.matchHearings(late, [30, 60, 90].map(s => ({ rf: 1, igate: 'G-10', rx_utc: at(s), info: same }))).size, 3);
+
+  assert.strictEqual(c.beaconResult({ heard: false, ask: 1 }), 'pending');
+  assert.strictEqual(c.beaconResult({ heard: false }), 'missed');
+  assert.strictEqual(c.beaconResult({ heard: false, ask: 1, igates: ['G-10'] }), 'heard');
+
+  const demo = c.buildDemoSession(), st = c.driveStats(demo);
+  assert.ok(st.tx === 58 && st.heard === 20 && st.missed === 38, JSON.stringify(st));
+  assert.ok(st.km > 18 && st.km < 21 && st.far && st.far.km > 1 && st.by['N0DEMO-5'] > 0, JSON.stringify(st));
+  demo.note = 'roof antenna';
+  const back = c.fromNdjson(c.toNdjson(demo));
+  assert.ok(back.note === 'roof antenna' && back.gates['N0DEMO-5'].length === 2 && back.events.find(e => e.hits).hits[0].rssi < 0);
+
+  const mk = (rssi, off) => ({ events: [0, 1, 2, 3].map(i => ({ t: T + i * 60000, kind: 'tx', heard: false, fix: { lat: 40 + i * 0.01 + off, lon: -83, acc: 5, spd: 5, age: 0 },
+    igates: i < 3 ? ['G-10'] : [], hits: i < 3 ? [{ call: 'G-10', direct: true, rssi: rssi - i * 10 }] : [] })) });
+  const r = c.compareDrives(mk(-70, 0), mk(-80, 0), { lat: 40, lon: -83 }, [0, 1, 2, 5], 'G-10');
+  assert.ok(r.a.n === 4 && r.a.heard === 3 && r.spots.length === 4 && r.spotA === 3 && r.spotB === 3 && r.signalDiff === 10 && r.signalSpots === 3, JSON.stringify(r));
+  assert.ok(Math.abs(r.a.far - 2.22) < 0.02 && r.bands.length === 3, JSON.stringify(r.bands));
+  assert.strictEqual(c.compareDrives(mk(-70, 0), mk(-70, 0.004), { lat: 40, lon: -83 }, [0], 'G-10').spots.length, 0);
 }
 
 console.log('all parser tests passed');

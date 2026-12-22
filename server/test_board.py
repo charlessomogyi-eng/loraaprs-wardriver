@@ -52,7 +52,7 @@ ud = sqlite3.connect(os.path.join(d, "usage.db"))
 ud.execute("CREATE TABLE usage (call TEXT PRIMARY KEY, first_seen TEXT, last_seen TEXT, requests INTEGER)")
 ud.executemany("INSERT INTO usage VALUES (?, 'x', 'x', 1)", [("N0MOVE-9",), ("N0DIGI-9",), ("N0SOLO-9",), ("N0FIX-1",)])
 ud.commit(); ud.close()
-env = dict(os.environ, WARDRIVER_DB=dbp, USAGE_DB=os.path.join(d, "usage.db"), API_PORT="8798")
+env = dict(os.environ, OPS_DB=os.path.join(d, "ops.db"), WARDRIVER_DB=dbp, USAGE_DB=os.path.join(d, "usage.db"), API_PORT="8798")
 p = subprocess.Popen([sys.executable, os.path.join(HERE, "api.py")], env=env, stdout=subprocess.DEVNULL)
 
 

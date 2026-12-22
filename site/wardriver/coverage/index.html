@@ -223,16 +223,19 @@ function addLayers() {
   draw();
 }
 
+// Opened from the app: #zoom/lat/lon, rounded. The part after # is not sent to our web server; the map area in view is what the API is asked for.
+const at = (() => { const m = /^#(\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)$/.exec(location.hash); return m && Math.abs(m[2]) < 85 && Math.abs(m[3]) <= 180 ? m.slice(1).map(Number) : null; })();
+
 function start() {
   if (!window.maplibregl) { $('nomap').classList.add('on'); return; }
   try {
-    map = new maplibregl.Map({ container: 'map', style: DARK_STYLE, center: [-40, 30], zoom: 1.5, attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false });
+    map = new maplibregl.Map({ container: 'map', style: DARK_STYLE, center: at ? [at[2], at[1]] : [-40, 30], zoom: at ? at[0] : 1.5, attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false });
   } catch (e) { $('nomap').classList.add('on'); return; }
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('style.load', addLayers);
   map.on('moveend', onMove);
   map.on('movestart', e => { if (e.originalEvent && innerWidth < 700) $('legend').open = false; });   // give the phone screen back once they start using the map
-  load(null);
+  if (at) { fitted = true; load(viewBox()); } else load(null);
 }
 
 for (const b of document.querySelectorAll('[data-days]')) b.onclick = () => {

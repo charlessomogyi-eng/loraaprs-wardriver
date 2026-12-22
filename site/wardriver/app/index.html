@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#131211">
 <title>LoRa APRS Wardriver (beta)</title>
 <meta name="description" content="Free LoRa APRS coverage mapping in your phone's browser. Connect a Bluetooth tracker, drive, and see where your beacons were heard. Android and Chrome only for now.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
 <link rel="canonical" href="https://loraaprs.io/wardriver/app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="loraaprs.io">
@@ -21,7 +23,7 @@
   :root {
     --bg:#131211; --bar:#1b1a19; --card:#2a2827; --card2:#222120; --line:#3a3735;
     --text:#f1e8d8; --dim:#a39b8f; --faint:#6f6961;
-    --amber:#e08c1a; --green:#4fb06d; --red:#d9534f; --blue:#5aa3e0;
+  --amber:#e08c1a; --wait:#e08c1a; --green:#4fb06d; --red:#d9534f; --blue:#5aa3e0;
     --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -144,6 +146,8 @@
   #log .t { font-weight:600; font-size:14px; }
   #log .meta { color:var(--dim); font-size:12px; font-family:var(--mono); }
   #log .raw { font:12px var(--mono); color:#d8cfc0; word-break:break-all; margin-top:3px; }
+  .toast { position:fixed; left:12px; right:12px; bottom:84px; z-index:60; display:none; background:#f1e8d8; color:#1b1206; border-radius:12px; padding:12px 14px; font-weight:600; box-shadow:0 4px 18px #000a; }
+  .toast.on { display:block; }
   .empty { color:var(--dim); text-align:center; padding:40px 10px; }
 
   /* cards and forms */
@@ -248,7 +252,7 @@
     <div class="legend" id="legend">
       <div><span class="sw" style="background:var(--green)"></span>Heard here</div>
       <div><span class="sw" style="background:var(--red)"></span>Tested, not heard</div>
-      <div><span class="sw" style="background:var(--amber)"></span>Waiting for an answer</div>
+      <div><span class="sw" style="background:var(--wait)"></span>Waiting for an answer</div>
       <div><span class="sw" style="background:transparent;border-color:var(--faint)"></span>No color: not tested yet</div>
     </div>
     <div class="play" id="play"><span id="playTxt">0 / 0</span><button id="bPlay">Play</button></div>
@@ -264,7 +268,7 @@
       <button data-f="bad">Unparsed</button>
     </div>
     <ul id="log"></ul>
-    <p class="note">Green: a digipeater was heard repeating the beacon, or an iGate heard it on RF and put it on the internet (the server checks this every 30 seconds while you have a data connection). Red: neither happened yet. Amber: still waiting for an answer.</p>
+    <p class="note">Green: a digipeater was heard repeating the beacon, or an iGate heard it on RF and put it on the internet (the server checks this every 30 seconds while you have a data connection). Red: the server was asked and neither happened. Amber: still waiting for an answer, also while you have no data connection.</p>
   </div></section>
 
   <!-- HISTORY -->
@@ -275,6 +279,7 @@
       <div class="btnrow" style="margin-top:10px">
         <button class="btn sec" id="bExport">Export whole drive</button>
         <button class="btn sec" id="bNew">Start a new drive</button>
+        <button class="btn sec" id="bNote">Add a note</button>
       </div>
       <div class="btnrow" style="margin-top:8px">
         <button class="btn sec" id="bRescore">Wrong callsign? Re-score this drive</button>
@@ -286,7 +291,16 @@
       <p class="note" style="margin:8px 0 0">The CSV has one row per beacon with where it was sent and whether it was heard. The GPX holds the route and a pin for each beacon, for other mapping apps. "Export whole drive" is the full file that this app can open again.</p>
     </div>
     <h2>Saved drives</h2>
+    <div class="note" id="histUse" style="margin:0 2px 8px"></div>
     <div id="hist"></div>
+    <h2>Compare two drives</h2>
+    <div class="card note" id="cmpNone">Drive the same route twice, for example with two antennas, and compare them here. Save the first drive with <b>Start a new drive</b>, and use <b>Note</b> to say what was different.</div>
+    <div class="card" id="cmpCard" style="display:none">
+      <div class="field"><label for="cmpA">First</label><select id="cmpA"></select></div>
+      <div class="field"><label for="cmpB">Second</label><select id="cmpB"></select></div>
+      <div class="field"><label for="cmpRef">Count</label><select id="cmpRef"></select></div>
+      <div id="cmpOut"></div>
+    </div>
     <h2>Open a file</h2>
     <div class="card">
       <p class="note" style="margin-top:0">Open an exported drive (.ndjson, or an older .json export) to see it on the map and play it back.</p>
@@ -304,7 +318,7 @@
       <span class="note" id="stWhen" style="margin-left:auto">—</span>
     </div>
     <div class="note" id="stMsg" style="margin-bottom:10px">LoRa APRS traffic seen on APRS-IS by our server (packets with an APL… destination, worldwide).</div>
-    <div class="note" style="margin-bottom:10px"><a href="/wardriver/coverage/" target="_blank" rel="noopener">Community coverage map (beta)</a>: where stations have been heard by iGates, from what APRS-IS shows. Opens in a new tab.</div>
+    <div class="note" style="margin-bottom:10px"><a id="covLink" href="/wardriver/coverage/" target="_blank" rel="noopener">Community coverage map (beta)</a>: where stations have been heard by iGates, from what APRS-IS shows. Opens in a new tab.</div>
     <div id="stBody"></div>
   </div></section>
 
@@ -338,6 +352,7 @@
 
   <!-- SETTINGS -->
   <section class="pane" id="paneSet"><div class="pad">
+    <div class="card" id="installCard" style="display:none"><b>Install as an app</b><p class="note" style="margin:4px 0 10px">Adds an icon to your home screen and opens full screen, without the address bar. Your drives stay where they are.</p><button class="btn" id="bInstall">Install</button></div>
     <h2>Matching</h2>
     <div class="card">
       <div class="field"><label for="win">Answer window</label><select id="win">
@@ -350,8 +365,11 @@
       <p class="note" style="margin:0">Beacons with a worse GPS fix are logged but left off the map.</p>
     </div>
     <div class="card">
-      <div class="field"><label for="beepSet">Alarm</label><select id="beepSet">
-        <option value="on" selected>Beep when Bluetooth drops</option><option value="off">Silent</option></select></div>
+      <div class="field"><label for="beepSet">Sounds</label><select id="beepSet">
+        <option value="on" selected>Tracker lost</option><option value="all">Tracker lost, and heard</option><option value="off">Silent</option></select></div>
+      <p class="note" style="margin:0 0 12px">"Heard" plays two rising notes when a beacon is heard, so you do not have to look at the phone. An iGate's answer can take up to a minute.</p>
+      <div class="field"><label for="unitSet">Distance</label><select id="unitSet"><option value="mi">Miles</option><option value="km">Kilometers</option></select></div>
+      <div class="field" style="margin-bottom:0"><label for="colorSet">Colors</label><select id="colorSet"><option value="std">Green and red</option><option value="cb">Blue and orange</option></select></div>
     </div>
     <h2>Privacy</h2>
     <div class="card note">
@@ -371,11 +389,12 @@
   </div></section>
 </main>
 
+<div class="toast" id="toast" role="status"></div>
 <div class="howto" id="driveAsk" role="dialog" aria-modal="true" aria-labelledby="askTitle"><div class="sheet">
   <h3 id="askTitle">Continue this drive or start a new one?</h3>
   <div class="note" id="askInfo" style="margin-bottom:14px"></div>
   <div class="btnrow"><button class="btn" id="bAskCont">Continue this drive</button><button class="btn sec" id="bAskNew">Start a new drive</button></div>
-  <div class="note" style="margin-top:12px">Continue keeps adding to the same map. Start a new drive saves this one in History first.</div>
+  <div class="note" style="margin-top:12px">Continue keeps adding to the same map. Start a new drive saves this one in History first. <span id="askAuto"></span></div>
 </div></div>
 
 <div class="howto" id="howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle"><div class="sheet">
@@ -387,7 +406,7 @@
     <li><b>Start a clean drive.</b> On the <b>Map</b> tab tap <b>NEW DRIVE</b> (the + button on the right), or open the <b>History</b> tab and tap <b>Start a new drive</b>, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
     <li><b>Connect.</b> Open the <b>Connect</b> tab. Type the tracker's callsign with SSID exactly as it beacons, tap <b>Connect</b> and pick the tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first. The first time, allow Location (choose Precise) and Nearby devices.</li>
     <li><b>Check three things before you roll.</b> On the Connect tab, <b>Bluetooth</b> says "connected to" your tracker's name and its dot is green. <b>GPS</b> shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). <b>Screen</b> says "will stay on". Put the phone on a mount, ideally charging.</li>
-    <li><b>Drive with the Map tab open.</b> Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer, <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
+    <li><b>Drive with the Map tab open.</b> Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer (it stays amber while you have no data connection, and catches up later), <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
     <li><b>Leave the phone alone while you move.</b> If Bluetooth drops, the phone beeps and the page retries by itself for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap <b>Connect</b> again. If it will not come back, check the Bluetooth switch on the tracker.</li>
     <li><b>Stopping or walking away.</b> On the Connect tab tap <b>Disconnect</b>, so the page does not keep chasing a link that is gone. The tracker keeps running on its own, and the page records nothing while you are away. Back in the car, tap <b>Connect</b> again. If the drive has been quiet for more than 10 minutes, the page asks whether to <b>continue this drive</b> (the same map keeps growing) or <b>start a new one</b> (this one is saved first).</li>
     <li><b>Save and review your drive.</b> Open the <b>History</b> tab. The <b>This drive</b> card shows your totals. Tap <b>Export whole drive</b> to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. Keep it or send it for review. <b>Start a new drive</b> saves this one under <b>Saved drives</b> and begins a clear one. On a saved drive, <b>View</b> shows it on the map and plays it back, <b>Export</b> saves its file, and <b>Delete</b> removes it. <b>Open file…</b> brings an exported file back. Drives live only on this phone, so export the ones you want to keep.</li>
@@ -570,12 +589,13 @@ function summarizeCells(events, maxAcc = 100) {
     const c = cells.get(k) || { key: k, beacons: 0, heard: 0, missed: 0, pending: 0, by: {} };
     c.beacons++;
     const ig = e.igates || [];
-    if (e.heard === true || ig.length) {
+    const res = beaconResult(e);
+    if (res === 'heard') {
       c.heard++;
       for (const x of e.echoes || []) for (const b of x.by || []) c.by[b] = (c.by[b] || 0) + 1;
       for (const g of ig) c.by[g + ' (iGate)'] = (c.by[g + ' (iGate)'] || 0) + 1;
     }
-    else if (e.heard === false) c.missed++;
+    else if (res === 'missed') c.missed++;
     else c.pending++;
     cells.set(k, c);
   }
@@ -585,7 +605,7 @@ function summarizeCells(events, maxAcc = 100) {
 
 // ---------- NDJSON: first line describes the session, then one event per line ----------
 function toNdjson(session) {
-  const head = { type: 'session', format: 'loraaprs-wardriver/1', id: session.id, started: session.started, tracker: session.tracker, app: session.app || null };
+  const head = { type: 'session', format: 'loraaprs-wardriver/1', id: session.id, started: session.started, tracker: session.tracker, app: session.app || null, note: session.note || undefined, gates: session.gates || undefined };
   // "result" is added for beacons so a reader of the file does not have to work it out: heard = a digipeater repeat was heard
   // or an iGate put the beacon on APRS-IS (the "heard" field alone only means a repeat was heard).
   const result = e => e.kind !== 'tx' ? {} : { result: beaconResult(e) };
@@ -600,7 +620,7 @@ function fromNdjson(text) {
   for (const line of t.split('\n')) {
     if (!line.trim()) continue;
     const o = JSON.parse(line);
-    if (o.type === 'session') { s.id = o.id; s.started = o.started; s.tracker = o.tracker; }
+    if (o.type === 'session') { s.id = o.id; s.started = o.started; s.tracker = o.tracker; if (o.note) s.note = String(o.note); if (o.gates && typeof o.gates === 'object') s.gates = o.gates; }
     else if (o.type === 'link') { delete o.type; (s.links = s.links || []).push(o); }
     else if (o.type === 'diag') { delete o.type; (s.diag = s.diag || []).push(o); }
     else { delete o.type; delete o.result; s.events.push(o); }   // result is worked out again from heard / igates
@@ -623,24 +643,111 @@ function samePayload(body, info) {
 const LATE_AGE_MS = 60000;
 function lateLogged(e) { return !!(e && e.fix && e.fix.age > LATE_AGE_MS && e.fix.t < e.t); }
 function beaconFrom(e) { return lateLogged(e) ? e.fix.t : e.t; }
-function matchIgates(beacons, packets, windowMs = 120000) {
-  const out = new Map();
+// One packet is one beacon: it goes to the newest beacon with that payload sent before it. (A parked tracker sends the same position again and
+// again, and one hearing must not turn several beacons green.) So pass every beacon of the time span, also the ones already matched.
+// Returns Map beacon -> [{ call, direct, rssi, snr }]; rssi and snr only when the iGate reported them and heard the tracker itself.
+function matchHearings(beacons, packets, windowMs = 120000) {
+  const out = new Map(), poss = new Map();
+  const same = (b, info) => {
+    if (b.body === info) return 2;
+    for (const k of [b.body, info]) if (!poss.has(k)) poss.set(k, parsePosition(k || ''));
+    const a = poss.get(b.body), c = poss.get(info);
+    return a && c && a.lat === c.lat && a.lon === c.lon && a.table === c.table && a.symbol === c.symbol ? 1 : 0;
+  };
   for (const p of packets) {
     if (!p.rf || !p.igate) continue;
     const t = Date.parse(p.rx_utc);
+    let best = null, score = -Infinity;
     for (const b of beacons) {
-      if (t < beaconFrom(b) - 5000 || t > b.t + windowMs || !samePayload(b.body, p.info)) continue;
-      const list = out.get(b) || [];
-      if (!list.includes(p.igate)) list.push(p.igate);
-      out.set(b, list);
+      if (t < beaconFrom(b) - 5000 || t > b.t + windowMs) continue;
+      const m = same(b, p.info); if (!m) continue;
+      const taken = (out.get(b) || []).some(h => h.call === p.igate);
+      // exact text first; then a beacon sent before the packet, the newest; late-logged beacons share one time, so take the next free one
+      const sc = m * 1e9 + (lateLogged(b) ? (taken ? -2e8 : -1e8) - b.t / 1e13 : -Math.abs(t - b.t) / 1000);
+      if (sc > score) { score = sc; best = b; }
     }
+    if (!best) continue;
+    const list = out.get(best) || [];
+    let h = list.find(x => x.call === p.igate);
+    if (!h) { h = { call: p.igate, direct: p.direct === true }; list.push(h); out.set(best, list); }
+    if (p.rssi != null && p.direct === true) { h.rssi = p.rssi; if (p.snr != null) h.snr = p.snr; }
   }
   return out;
+}
+function matchIgates(beacons, packets, windowMs = 120000) {
+  return new Map([...matchHearings(beacons, packets, windowMs)].map(([b, l]) => [b, l.map(h => h.call)]));
+}
+
+// ---------- Drive summary and comparing two drives ----------
+function kmBetween(a, b) {
+  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+// Where the stations that heard us are: iGate positions from the server, then anything the tracker itself heard. As they beacon it, which can be rough.
+function heardPositions(sess) {
+  const out = {};
+  for (const e of sess.events) if (e.kind === 'rx' && e.pos) out[parseTnc2(e.raw).src] = { lat: e.pos.lat, lon: e.pos.lon };
+  for (const [c, p] of Object.entries(sess.gates || {})) out[c] = { lat: p[0], lon: p[1] };
+  return out;
+}
+// Who heard the tracker itself: iGates with no digipeater in between, and the first digipeater of each repeat.
+function directHearers(e) {
+  const hits = e.hits || (e.igates || []).map(call => ({ call, direct: false }));
+  return [...new Set([...hits.filter(h => h.direct).map(h => h.call), ...(e.echoes || []).map(x => (x.by || [])[0]).filter(Boolean)])];
+}
+function driveStats(sess, maxAcc = 100) {
+  const pos = heardPositions(sess), by = {};
+  const r = { tx: 0, heard: 0, missed: 0, pending: 0, km: 0, ms: 0, far: null, by };
+  let prev = null;
+  for (const e of sess.events) {
+    if (e.kind !== 'tx') continue;
+    r.tx++; r[beaconResult(e)]++;
+    const l = evLoc(e, maxAcc);
+    if (l) {
+      if (prev) { const d = kmBetween(prev.l, l), h = Math.max(1, e.t - prev.t) / 3600000; if (d / h < 250) r.km += d; }   // a jump is not driving
+      prev = { l, t: e.t };
+    }
+    for (const c of directHearers(e)) {
+      by[c] = (by[c] || 0) + 1;
+      if (l && pos[c]) { const d = kmBetween(l, pos[c]); if (!r.far || d > r.far.km) r.far = { km: d, call: c }; }
+    }
+  }
+  const ev = sess.events; if (ev.length) r.ms = ev[ev.length - 1].t - ev[0].t;
+  return r;
+}
+// Two drives side by side: by distance from one point, and at the spots (about 100 m) where both sent a beacon. With "gate", only that iGate or
+// digipeater counts as hearing it. edges: distances in km. Signal values are averages of what that iGate reported.
+function compareDrives(a, b, ref, edges, gate, maxAcc = 100) {
+  const SPOT_ZOOM = 18, mean = v => v.length ? v.reduce((x, y) => x + y, 0) / v.length : null;
+  const side = s => {
+    const bands = edges.map(() => ({ n: 0, heard: 0, rssi: [] })), spots = new Map(), tot = { n: 0, heard: 0, rssi: [], far: null };
+    for (const e of s.events) {
+      if (e.kind !== 'tx') continue;
+      const l = evLoc(e, maxAcc), res = beaconResult(e); if (!l || res === 'pending') continue;
+      const hit = (e.hits || []).find(h => h.call === gate && h.rssi != null);
+      const heard = gate ? directHearers(e).includes(gate) : res === 'heard', km = kmBetween(ref, l);
+      let i = 0; while (i < edges.length - 1 && km >= edges[i + 1]) i++;
+      const k = cellOf(l.lat, l.lon, SPOT_ZOOM), sp = spots.get(k) || { n: 0, heard: 0, rssi: [], km };
+      spots.set(k, sp);
+      for (const x of [bands[i], sp, tot]) { x.n++; if (heard) x.heard++; if (hit) x.rssi.push(hit.rssi); }
+      if (heard && (tot.far == null || km > tot.far)) tot.far = km;
+    }
+    return { bands, spots, tot };
+  };
+  const A = side(a), B = side(b), fin = x => ({ n: x.n, heard: x.heard, rssi: mean(x.rssi) });
+  const shared = [...A.spots.keys()].filter(k => B.spots.has(k)).map(k => ({ km: A.spots.get(k).km, a: fin(A.spots.get(k)), b: fin(B.spots.get(k)) })).sort((x, y) => x.km - y.km);
+  const both = shared.filter(x => x.a.rssi != null && x.b.rssi != null);
+  return { a: Object.assign(fin(A.tot), { far: A.tot.far }), b: Object.assign(fin(B.tot), { far: B.tot.far }),
+    bands: edges.map((from, i) => ({ from, to: edges[i + 1] == null ? null : edges[i + 1], a: fin(A.bands[i]), b: fin(B.bands[i]) })).filter(x => x.a.n || x.b.n),
+    spots: shared, spotA: shared.filter(x => x.a.heard).length, spotB: shared.filter(x => x.b.heard).length,
+    signalDiff: both.length ? mean(both.map(x => x.a.rssi - x.b.rssi)) : null, signalSpots: both.length };
 }
 
 // ---------- Other export formats: a spreadsheet (CSV) and a track plus waypoints (GPX) ----------
 // The result of one of our own beacons: heard = a digipeater repeat was heard or an iGate put it on APRS-IS; missed = neither; pending = still waiting.
-function beaconResult(e) { return (e.heard === true || (e.igates && e.igates.length)) ? 'heard' : e.heard === false ? 'missed' : 'pending'; }
+// "ask" is set on a new beacon and removed once the server has been asked about it after the answer window. Until then "not heard" is not known:
+// with no data connection an iGate may well have heard it, so it stays pending and is never shown as red.
+function beaconResult(e) { return (e.heard === true || (e.igates && e.igates.length)) ? 'heard' : e.heard === false && !e.ask ? 'missed' : 'pending'; }
 function csvCell(v) {
   if (v == null) return '';
   let t = String(v);
@@ -649,15 +756,16 @@ function csvCell(v) {
 }
 // One row per beacon of ours: when, where (the phone's GPS, or the tracker's own position when the phone's fix was stale), and what happened.
 function toCsv(session) {
-  const head = ['time_utc', 'latitude', 'longitude', 'position_from', 'gps_accuracy_m', 'speed_kmh', 'result', 'repeated_by', 'igates', 'first_repeat_after_s'];
+  const head = ['time_utc', 'latitude', 'longitude', 'position_from', 'gps_accuracy_m', 'speed_kmh', 'result', 'repeated_by', 'igates', 'first_repeat_after_s', 'signal_dbm', 'snr_db', 'signal_from'];
   const rows = [head];
+  const sig = e => { const h = (e.hits || []).find(x => x.rssi != null); return h ? [h.rssi, h.snr == null ? '' : h.snr, h.call] : ['', '', '']; };
   for (const e of session.events) {
     if (e.kind !== 'tx') continue;
     const l = evLoc(e, Infinity), f = e.fix;
     const by = [...new Set((e.echoes || []).flatMap(x => x.by || []))];
     rows.push([new Date(e.t).toISOString(), l ? l.lat : '', l ? l.lon : '', l ? l.src : '', l && l.acc != null ? Math.round(l.acc) : '',
       l && l.src === 'phone' && f && f.spd != null ? Math.round(f.spd * 3.6) : '', beaconResult(e), by.join(' '), (e.igates || []).join(' '),
-      e.echoes && e.echoes.length ? (Math.min(...e.echoes.map(x => x.dt)) / 1000).toFixed(1) : '']);
+      e.echoes && e.echoes.length ? (Math.min(...e.echoes.map(x => x.dt)) / 1000).toFixed(1) : '', ...sig(e)]);
   }
   return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -702,7 +810,8 @@ function buildDemoSession(startMs) {
   const at = m => { const g = segs.find(x => m <= x[3] + x[2]) || segs[segs.length - 1]; const f = Math.min(1, (m - g[3]) / g[2]);
     return { x: g[0][0] + (g[1][0] - g[0][0]) * f, y: g[0][1] + (g[1][1] - g[0][1]) * f, hdg: Math.round((Math.atan2(g[1][0] - g[0][0], g[1][1] - g[0][1]) * 180 / Math.PI + 360) % 360) }; };
   const ME = 'N0DEMO-8', DIGI = 'N0DEMO-10', GATE = 'N0DEMO-5';
-  const DIGI_AT = { x: 150, y: 150 };
+  const DIGI_AT = { x: 150, y: 150 }, GATE_AT = { x: 700, y: 900 };
+  const gates = {}; for (const [c, a] of [[DIGI, DIGI_AT], [GATE, GATE_AT]]) { const l = toLL(a.x, a.y); gates[c] = [+l.lat.toFixed(5), +l.lon.toFixed(5)]; }
   const events = [];
   const step = 340, beaconMs = 45000;                           // about 8 m/s, one beacon every 45 s
   for (let m = 0, n = 0; m <= total; m += step, n++) {
@@ -719,14 +828,14 @@ function buildDemoSession(startMs) {
       events.push(tx);
       events.push({ t: t + 3200, kind: 'echo', raw: ME + '>APLVGL,' + DIGI + '*,WIDE2-1:' + body, fix: Object.assign({}, fix, { t: t + 2500, age: 700 }), pos, by: [DIGI], matched: t });
     } else { tx.heard = false; events.push(tx); }
-    if (gated) tx.igates = [GATE];
+    if (gated) { const far = Math.hypot(p.x - GATE_AT.x, p.y - GATE_AT.y); tx.igates = [GATE]; tx.hits = [{ call: GATE, direct: true, rssi: Math.round(-85 - 13 * Math.log2(1 + far / 500)), snr: +(9 - far / 350).toFixed(1) }]; }
     if (n === 12 || n === 30 || n === 44) {                     // a few other stations heard along the way
       const o = toLL(p.x + 400, p.y - 300), who = ['N0TEST-7', 'N0DEMO-3', 'N0TEST-9'][[12, 30, 44].indexOf(n)];
       events.push({ t: t + 20000, kind: 'rx', raw: who + '>APLRG1,WIDE1-1:=' + o.lat.toFixed(4) + 'N/' + Math.abs(o.lon).toFixed(4) + 'W>', fix: Object.assign({}, fix, { t: t + 19300 }), pos: { lat: +o.lat.toFixed(6), lon: +o.lon.toFixed(6), table: '/', symbol: '>', compressed: false }, by: [] });
     }
   }
   events.sort((a, b) => a.t - b.t);
-  return { id: 'demo', started: new Date(t0).toISOString(), tracker: ME, app: 'demo', events, links: [], demo: true };
+  return { id: 'demo', started: new Date(t0).toISOString(), tracker: ME, app: 'demo', events, links: [], gates, demo: true };
 }
 
 // ---------- Re-score a saved drive under another callsign ----------
@@ -742,11 +851,12 @@ function rescoreSession(sess, call, winSec = 45) {
   for (const e of evs) {
     if (e.kind !== 'tx' && e.kind !== 'echo' && e.kind !== 'rx') continue;     // anything else (such as bad lines) stays as it is
     const keepGates = e.kind === 'tx' ? e.igates : undefined;
-    for (const k of ['by', 'body', 'rxt', 'matched', 'heard', 'echoes', 'igates']) delete e[k];
+    const keepHits = e.kind === 'tx' ? e.hits : undefined;
+    for (const k of ['by', 'body', 'rxt', 'matched', 'heard', 'echoes', 'igates', 'hits', 'ask']) delete e[k];
     const pkt = parseTnc2(e.raw);
     if (!pkt) continue;
     e.kind = classify(pkt, call);
-    if (e.kind === 'tx') { e.body = pkt.info; if (keepGates && keepGates.length) e.igates = keepGates; }
+    if (e.kind === 'tx') { e.body = pkt.info; if (keepGates && keepGates.length) e.igates = keepGates; if (keepHits) e.hits = keepHits; }
     else if (e.kind === 'rx') e.by = repeaters(pkt.path);
   }
   for (const e of evs) {
@@ -800,12 +910,12 @@ function linkBarState(want, connected, trying) {
   return { show: true, level: 'bad', text: `Not recording: the tracker has been disconnected since ${hhmm}. Tap here to reconnect.` };
 }
 
-if (typeof module !== 'undefined') module.exports = { followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+if (typeof module !== 'undefined') module.exports = { matchHearings, kmBetween, directHearers, driveStats, compareDrives, followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22e';
+const APP_VERSION = 'beta 2026-12-22f';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -815,7 +925,6 @@ function hideStartCard() { startOff = true; $('startCard').classList.remove('on'
 const KISS_SVC = '00000001-ba2a-46c9-ae49-01b0961f68bb';
 const NUS_SVC  = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const CUR_KEY = 'lora-wardrive-session-v1', HIST_KEY = 'lora-wardrive-drives-v1', SET_KEY = 'lora-wardrive-settings-v1', CALL_KEY = 'lora-wardrive-call';
-const HIST_MAX = 30;
 const STYLES = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
   streets: 'https://tiles.openfreemap.org/styles/liberty',
@@ -832,11 +941,11 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
 };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-function newSession() { return { id: newId(), started: new Date().toISOString(), tracker: myCall() || null, app: APP_VERSION, events: [], links: [] }; }
+function newSession() { return { id: newId(), started: new Date().toISOString(), tracker: myCall() || null, app: APP_VERSION, events: [], links: [] }; }   // also: note (your own words), gates (positions of the iGates that heard it)
 // ---------- Diagnostic log: what the app itself did (hidden, frozen, GPS gaps, Bluetooth, errors, battery) ----------
-// Kept on the phone (last 400 lines), added to every export as "diag" lines and to "copy the details" in the bug report.
+// Kept on the phone (last 1000 lines), added to every export as "diag" lines and to "copy the details" in the bug report.
 // It has no positions and no callsigns of other stations. Its job is to explain a gap or a freeze after the fact.
-const DIAG_KEY = 'lora-wardrive-diag-v1', DIAG_MAX = 400;
+const DIAG_KEY = 'lora-wardrive-diag-v1', DIAG_MAX = 1000;
 let diagLog = store.get(DIAG_KEY, []), diagDirty = false;
 function dlog(k, d) {
   diagLog.push(d === undefined ? { t: Date.now(), k } : { t: Date.now(), k, d });
@@ -849,7 +958,7 @@ setInterval(() => { if (diagDirty) { diagDirty = false; store.set(DIAG_KEY, diag
 // Bluetooth connection changes are kept next to the events (not among them) so a gap in the log can be explained.
 function logLink(state, detail) { dlog('link', detail ? state + ': ' + detail : state); (session.links = session.links || []).push(detail ? { t: Date.now(), state, detail } : { t: Date.now(), state }); saveSession(); }
 
-let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true }, store.get(SET_KEY, {}));
+let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true, colors: 'std', units: /^en-(US|GB)/i.test(navigator.language || '') ? 'mi' : 'km' }, store.get(SET_KEY, {}));
 let session = store.get(CUR_KEY, null);
 let drives = store.get(HIST_KEY, []);
 let view = null;            // { session, label, cutoff } when looking at a saved drive
@@ -880,7 +989,12 @@ function fmtTime(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit
 function fmtDate(t) { return new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function setDot(ids, cls) { for (const id of ids) { const d = $(id); if (d) d.className = 'dot' + (cls ? ' ' + cls : ''); } }
-function toast(msg) { alert(msg); }
+// A message that does not stop the app: an alert box would freeze logging until someone taps it, which is no good while driving.
+let toastTimer = null;
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), Math.max(5000, msg.length * 70)); }
+$('toast').onclick = () => $('toast').classList.remove('on');
+function distTxt(km) { const v = settings.units === 'mi' ? km * 0.621371 : km; return (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : Math.round(v)) + ' ' + settings.units; }
+function speedTxt(ms) { return Math.round(ms * (settings.units === 'mi' ? 2.236936 : 3.6)) + (settings.units === 'mi' ? ' mph' : ' km/h'); }
 
 function setBt(cls, text, chip) {
   setDot(['dotBt', 'dotBt2'], cls);
@@ -909,8 +1023,8 @@ if ('geolocation' in navigator) {
     const cls = lastFix.acc <= 25 ? 'ok' : lastFix.acc <= settings.acc ? 'warn' : 'bad';
     setDot(['dotGps', 'dotGps2'], cls);
     $('txtGps').textContent = '±' + lastFix.acc + 'm';
-    $('gpsStatus').textContent = `GPS: fix ±${lastFix.acc} m`;
-    const kmh = c.speed != null ? Math.round(c.speed * 3.6) + ' km/h' : '';
+    $('gpsStatus').textContent = `GPS: fix ±${lastFix.acc} m` + (lastFix.acc > 500 ? '. That is only a rough location: allow Precise location for Chrome in Android settings.' : '');
+    const kmh = c.speed != null ? speedTxt(c.speed) : '';
     $('gpsbox').innerHTML = `GPS <b>±${lastFix.acc} m</b>${kmh ? ' · ' + kmh : ''}`;
     updateMe();
   }, e => { setDot(['dotGps', 'dotGps2'], 'bad'); $('txtGps').textContent = 'GPS'; $('gpsStatus').textContent = 'GPS: ' + e.message; dlog('gps-error', String(e.message).slice(0, 80)); },
@@ -961,21 +1075,26 @@ try {
   }).catch(() => {});
 } catch (e) { /* no battery information on this phone */ }
 const navEntry = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
-dlog('start', { v: APP_VERSION, visible: document.visibilityState, nav: navEntry.type || '', discarded: !!document.wasDiscarded, list: !!(navigator.bluetooth && navigator.bluetooth.getDevices) });
+dlog('start', { v: APP_VERSION, visible: document.visibilityState, nav: navEntry.type || '', app: matchMedia('(display-mode: standalone)').matches, discarded: !!document.wasDiscarded, list: !!(navigator.bluetooth && navigator.bluetooth.getDevices) });
 
-function beep(times = 3) {
-  if (settings.beep === 'off') return;
+let audio = null;
+function tones(list) {                                          // [frequency, start, length] in seconds; one audio context for the whole visit
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    for (let i = 0; i < times; i++) {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-      const t = ctx.currentTime + i * 0.3; g.gain.setValueAtTime(0.3, t); g.gain.setValueAtTime(0, t + 0.18);
-      o.start(t); o.stop(t + 0.2);
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    for (const [hz, at, len] of list) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+      o.frequency.value = hz; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.3, t); g.gain.linearRampToValueAtTime(0, t + len); o.start(t); o.stop(t + len + 0.02);
     }
   } catch (e) {}
+}
+function beep() {
+  if (settings.beep === 'off') return;
+  tones([[880, 0, 0.18], [880, 0.3, 0.18], [880, 0.6, 0.18]]);
   if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
 }
+function heardSound(e) { if (settings.beep === 'all' && Date.now() - e.t < 300000) tones([[660, 0, 0.12], [990, 0.13, 0.2]]); }   // two rising notes: no need to look at the phone
 
 // ---------- packets ----------
 let textBuf = '';
@@ -1007,10 +1126,10 @@ function handleTnc2(line) {
     if (rxt) ev.rxt = rxt;
     const body = stripRxt(pkt.info);
     const tx = [...session.events].reverse().find(e => e.kind === 'tx' && ev.t - e.t <= settings.win * 1000 && e.body === body);
-    if (tx) { tx.heard = true; tx.echoes = (tx.echoes || []).concat([{ by: ev.by, rxt: ev.rxt || null, dt: ev.t - tx.t }]); ev.matched = tx.t; }
+    if (tx) { if (!isHeard(tx)) heardSound(tx); tx.heard = true; tx.echoes = (tx.echoes || []).concat([{ by: ev.by, rxt: ev.rxt || null, dt: ev.t - tx.t }]); ev.matched = tx.t; }
   }
   if (pkt && kind === 'rx') ev.by = repeaters(pkt.path);
-  if (pkt && kind === 'tx') ev.body = pkt.info;
+  if (pkt && kind === 'tx') { ev.body = pkt.info; ev.ask = 1; }
   record(ev);
 }
 // A long quiet spell, then a new beacon (the Bluetooth link never dropped): ask whether this is still the same drive.
@@ -1033,17 +1152,20 @@ function showAsk(from, last, then) {
   const n = session.events.filter(e => e.kind === 'tx' && e.t < from).length;
   $('askInfo').textContent = `This drive has ${n} beacon${n === 1 ? '' : 's'}. Its last activity was ${ago} ago.`;
   $('driveAsk').classList.add('on');
+  // It came up by itself (nobody tapped anything), so someone may be driving: carry on with this drive if there is no answer.
+  $('askAuto').textContent = then ? '' : 'With no answer in 20 seconds, this drive continues.';
+  if (!then) setTimeout(() => { if (askFrom === from) finishAsk(false); }, 20000);
 }
 function finishAsk(startNew) {
   $('driveAsk').classList.remove('on'); lastAnswer = Date.now();
   const cut = askFrom, then = askThen; askFrom = null; askThen = null;
   if (startNew && cut != null) {
-    const old = session, keep = old.events.filter(e => e.t >= cut);
-    old.events = old.events.filter(e => e.t < cut);
-    archive(old);
-    session = newSession(); session.events = keep;
-    if (keep.length) session.started = new Date(keep[0].t).toISOString();
-    saveSession(); closeView(); render(); renderHistory();
+    const keep = session.events.filter(e => e.t >= cut), old = Object.assign({}, session, { events: session.events.filter(e => e.t < cut) });
+    if (archive(old)) {
+      session = newSession(); session.events = keep;
+      if (keep.length) session.started = new Date(keep[0].t).toISOString();
+      saveSession(); closeView(); render(); renderHistory();
+    }
   }
   if (then) then();
 }
@@ -1058,11 +1180,11 @@ function shown() {
   if (!view) return session.events;
   return view.cutoff == null ? view.session.events : view.session.events.filter(e => e.t <= view.cutoff);
 }
-function isHeard(e) { return e.heard === true || !!(e.igates && e.igates.length); }
+function isHeard(e) { return beaconResult(e) === 'heard'; }
 function counts(ev) {
   let tx = 0, heard = 0, missed = 0, rx = 0;
   for (const e of ev) {
-    if (e.kind === 'tx') { tx++; if (isHeard(e)) heard++; else if (e.heard === false) missed++; }
+    if (e.kind === 'tx') { tx++; const r = beaconResult(e); if (r === 'heard') heard++; else if (r === 'missed') missed++; }
     else if (e.kind === 'rx') rx++;
   }
   return { tx, heard, missed, rx };
@@ -1082,15 +1204,16 @@ for (const b of $('filters').querySelectorAll('button')) b.onclick = () => {
   for (const x of $('filters').querySelectorAll('button')) x.classList.toggle('on', x === b);
   renderLog();
 };
+function sigTxt(e) { const h = (e.hits || []).find(x => x.rssi != null); return h ? ` at ${h.rssi} dBm${h.snr != null ? ', SNR ' + h.snr + ' dB' : ''}` : ''; }
 function title(e) {
   if (e.kind === 'tx') {
     const by = [...new Set((e.echoes || []).flatMap(x => x.by))].join(', ');
     const ig = (e.igates || []).join(', ');
     const parts = [];
     if (e.heard === true) parts.push(`repeated by ${esc(by || 'a digipeater')}`);
-    if (ig) parts.push(`gated by ${esc(ig)} (iGate)`);
+    if (ig) parts.push(`heard by iGate ${esc(ig)}${sigTxt(e)}`);
     if (parts.length) return 'My beacon · ' + parts.join(' · ');
-    return e.heard === false ? 'My beacon · nothing heard yet' : 'My beacon · waiting…';
+    return beaconResult(e) === 'missed' ? 'My beacon · not heard' : e.heard === false && !apiUp ? 'My beacon · waiting for a data connection' : 'My beacon · waiting…';
   }
   if (e.kind === 'echo') {
     let s = `Repeat via ${esc((e.by || []).join(', ') || 'unknown')}`;
@@ -1105,7 +1228,7 @@ function renderLog() {
   const ev = shown().filter(e => logFilter === 'all' || e.kind === logFilter).slice(-300).reverse();
   if (!ev.length) { $('log').innerHTML = `<li class="empty">${logFilter === 'all' ? 'Nothing yet. Connect your tracker in Connect, then wait for its first beacon.' : 'Nothing of this kind yet.'}</li>`; return; }
   $('log').innerHTML = ev.map(e => {
-    const cls = e.kind + (e.kind === 'tx' ? (isHeard(e) ? ' heard' : e.heard === false ? ' missed' : '') : '');
+    const cls = e.kind + (e.kind === 'tx' ? ({ heard: ' heard', missed: ' missed', pending: '' })[beaconResult(e)] : '');
     const where = e.fix ? `±${e.fix.acc} m` : 'no GPS';
     return `<li class="${cls}"><div class="t">${title(e)}</div><div class="meta">${fmtTime(e.t)} · ${where}</div><div class="raw">${esc(e.raw)}</div></li>`;
   }).join('');
@@ -1116,15 +1239,63 @@ function sessionSummary(s) {
   const c = counts(s.events), t0 = s.events.length ? s.events[0].t : Date.parse(s.started);
   return { c, t0, label: `${fmtDate(t0)} · ${s.tracker || 'no callsign'}` };
 }
+function durTxt(ms) { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+function summaryLine(s) {
+  const d = driveStats(s, settings.acc); if (!d.tx) return '';
+  const who = Object.entries(d.by).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${esc(c)} (${n})`).join(', ');
+  return `<br>${distTxt(d.km)} · ${durTxt(d.ms)}` + (d.far ? ` · farthest ${distTxt(d.far.km)} (${esc(d.far.call)})` : '') + (who ? `<br>Heard directly by ${who}` : '');
+}
+function editNote(s) {
+  const t = prompt('A note for this drive, for example the antenna you used:', s.note || ''); if (t == null) return;
+  s.note = t.trim().slice(0, 120); if (s === session) saveSession(); else store.set(HIST_KEY, drives);
+  renderHistory();
+}
+$('bNote').onclick = () => editNote(session);
+// Compare two drives, for example two antennas on the same route.
+let cmp = { a: '', b: '', ref: '' };
+const cmpDrive = id => id === 'cur' ? session : drives.find(d => d.id === id);
+function renderCompare() {
+  const list = [...(counts(session.events).tx ? [['cur', session]] : []), ...drives.slice().reverse().filter(s => counts(s.events).tx).map(s => [s.id, s])];
+  $('cmpCard').style.display = list.length < 2 ? 'none' : ''; $('cmpNone').style.display = list.length < 2 ? '' : 'none';
+  if (list.length < 2) return;
+  if (!list.some(x => x[0] === cmp.a)) cmp.a = list[0][0];
+  if (!list.some(x => x[0] === cmp.b) || cmp.b === cmp.a) cmp.b = list.find(x => x[0] !== cmp.a)[0];
+  const opts = sel => list.map(([id, s]) => `<option value="${esc(id)}"${id === sel ? ' selected' : ''}>${esc((s.note ? s.note + ' · ' : '') + sessionSummary(s).label)}</option>`).join('');
+  $('cmpA').innerHTML = opts(cmp.a); $('cmpB').innerHTML = opts(cmp.b);
+  const A = cmpDrive(cmp.a), B = cmpDrive(cmp.b), pos = Object.assign(heardPositions(A), heardPositions(B)), n = {};
+  for (const s of [A, B]) for (const [c, k] of Object.entries(driveStats(s, settings.acc).by)) if (pos[c]) n[c] = (n[c] || 0) + k;
+  const gates = Object.keys(n).sort((x, y) => n[y] - n[x]);
+  if (cmp.ref !== 'start' && !gates.includes(cmp.ref)) cmp.ref = gates[0] || 'start';
+  $('cmpRef').innerHTML = gates.map(c => `<option value="${esc(c)}"${c === cmp.ref ? ' selected' : ''}>Heard by ${esc(c)}</option>`).join('') + `<option value="start"${cmp.ref === 'start' ? ' selected' : ''}>Heard by anyone</option>`;
+  const first = A.events.filter(e => e.kind === 'tx').map(e => evLoc(e, settings.acc)).find(Boolean), ref = cmp.ref === 'start' ? first : pos[cmp.ref];
+  if (!ref) { $('cmpOut').innerHTML = '<div class="note">The first drive has no beacons with a position.</div>'; return; }
+  const u = settings.units === 'mi' ? 1.609344 : 1;
+  const r = compareDrives(A, B, ref, [0, .1, .25, .5, 1, 2, 5, 10, 20].map(v => v * u), cmp.ref === 'start' ? null : cmp.ref, settings.acc);
+  const cell = x => x.n ? `${x.heard} of ${x.n}${x.rssi != null ? `<br>${Math.round(x.rssi)} dBm` : ''}` : '–', f = v => +(v / u).toFixed(2);
+  const row = (h, a, b) => `<tr><td>${h}</td><td class="n">${a}</td><td class="n">${b}</td></tr>`;
+  let h = `<table class="st"><tr><td></td><td class="n">First</td><td class="n">Second</td></tr>` + row('<b>Heard, all beacons</b>', cell(r.a), cell(r.b))
+    + row('Farthest heard', r.a.far == null ? '–' : distTxt(r.a.far), r.b.far == null ? '–' : distTxt(r.b.far))
+    + r.bands.map(x => row(x.to == null ? `Over ${f(x.from)} ${settings.units}` : `${f(x.from)} to ${f(x.to)} ${settings.units}`, cell(x.a), cell(x.b))).join('') + '</table>';
+  h += `<p class="note" style="margin:10px 0 0">` + (r.spots.length
+    ? `<b>Same spots:</b> both drives sent beacons at ${r.spots.length} spot${r.spots.length === 1 ? '' : 's'} (within about 100 m). First heard at ${r.spotA}, second at ${r.spotB}.` : 'The two drives have no spots in common, so only the distances can be compared.')
+    + (r.signalDiff != null ? ` <b>Signal:</b> the first was ${Math.abs(r.signalDiff).toFixed(0)} dB ${r.signalDiff >= 0 ? 'stronger' : 'weaker'} on average at ${r.signalSpots} of them.` : '')
+    + (r.spots.length < 10 ? ' That is few spots: drive the same route again before trusting it.' : '')
+    + ` Distances are from ${cmp.ref === 'start' ? 'the first beacon of the first drive' : 'the position ' + esc(cmp.ref) + ' beacons, which can be rough'}.</p>`;
+  $('cmpOut').innerHTML = h;
+}
+for (const [id, k] of [['cmpA', 'a'], ['cmpB', 'b'], ['cmpRef', 'ref']]) $(id).onchange = () => { cmp[k] = $(id).value; renderCompare(); };
 function renderHistory() {
+  const used = Math.round(((localStorage.getItem(HIST_KEY) || '').length + (localStorage.getItem(CUR_KEY) || '').length) / 52428.8);
+  $('histUse').textContent = drives.length ? `${drives.length} saved, using about ${used}% of the space Chrome gives this page.` + (used > 80 ? ' Export and delete old drives soon.' : '') : '';
   const cs = sessionSummary(session);
   $('bExport').textContent = `Export whole drive (${cs.c.tx} beacon${cs.c.tx === 1 ? '' : 's'})`;
-  $('curInfo').innerHTML = `<b>${esc(cs.label)}</b><br>${cs.c.tx} beacons · ${cs.c.heard} heard · ${cs.c.missed} not heard · ${cs.c.rx} others · ${session.events.length} log lines`;
+  $('curInfo').innerHTML = `<b>${esc(cs.label)}</b><br>${cs.c.tx} beacons · ${cs.c.heard} heard · ${cs.c.missed} not heard · ${cs.c.rx} others · ${session.events.length} log lines${summaryLine(session)}${session.note ? '<br>Note: ' + esc(session.note) : ''}`;
+  renderCompare();
   if (!drives.length) { $('hist').innerHTML = '<div class="card note">No saved drives yet. When you start a new drive, the current one is saved here.</div>'; return; }
   $('hist').innerHTML = drives.slice().reverse().map(s => {
     const x = sessionSummary(s);
-    return `<div class="card sess"><div class="grow"><div>${esc(x.label)}</div><div class="n">${x.c.tx} beacons · ${x.c.heard} heard · ${x.c.missed} not heard</div></div>
-      <button data-a="view" data-id="${esc(s.id)}">View</button><button data-a="exp" data-id="${esc(s.id)}">Export</button><button data-a="rescore" data-id="${esc(s.id)}">Re-score</button><button data-a="del" data-id="${esc(s.id)}">Delete</button></div>`;
+    return `<div class="card sess"><div class="grow"><div>${esc(x.label)}</div><div class="n">${x.c.tx} beacons · ${x.c.heard} heard · ${x.c.missed} not heard</div><div class="n">${summaryLine(s).replace('<br>', '')}</div>${s.note ? `<div>${esc(s.note)}</div>` : ''}</div>
+      <button data-a="view" data-id="${esc(s.id)}">View</button><button data-a="exp" data-id="${esc(s.id)}">Export</button><button data-a="note" data-id="${esc(s.id)}">Note</button><button data-a="rescore" data-id="${esc(s.id)}">Re-score</button><button data-a="del" data-id="${esc(s.id)}">Delete</button></div>`;
   }).join('');
 }
 $('hist').onclick = ev => {
@@ -1132,6 +1303,7 @@ $('hist').onclick = ev => {
   const s = drives.find(x => x.id === b.dataset.id); if (!s) return;
   if (b.dataset.a === 'view') openView(s, sessionSummary(s).label);
   if (b.dataset.a === 'exp') exportSession(s);
+  if (b.dataset.a === 'note') editNote(s);
   if (b.dataset.a === 'rescore') rescoreDrive(s);
   if (b.dataset.a === 'del' && confirm('Delete this saved drive from the phone?')) { drives = drives.filter(x => x !== s); store.set(HIST_KEY, drives); renderHistory(); }
 };
@@ -1167,9 +1339,9 @@ async function rescoreDrive(s) {
         try {
           const res = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(new Date(t0).toISOString())}&until=${encodeURIComponent(new Date(t1).toISOString())}`);
           if (res.ok) {
-            const m = matchIgates(txs, res.body.packets || []);
+            const m = matchHearings(txs, res.body.packets || []);
             dlog('igate-check', { beacons: txs.length, packets: (res.body.packets || []).length, matched: m.size, rescore: true });
-            for (const [b, list] of m) b.igates = list;
+            applyHearings(d, m, res.body);
             if (live) saveSession(); else { store.set(HIST_KEY, drives); }
             const n = txs.filter(e => beaconResult(e) === 'heard').length;
             note = `Done: ${txs.length} beacon${txs.length === 1 ? '' : 's'}, ${n} heard (digipeater repeat or iGate), ${txs.length - n} not heard.`;
@@ -1181,17 +1353,21 @@ async function rescoreDrive(s) {
     if (note) toast(note);
   } finally { rescoreBusy = false; }
 }
+// Move a drive to History. When the phone has no room for it, nothing is thrown away: the drive stays open and the driver is told.
 function archive(s) {
-  if (!s.events.length) return;
+  if (!s.events.length) return true;
   if (!s.diag) s.diag = diagSince(s, 200);
   drives.push(s);
-  while (drives.length > HIST_MAX) drives.shift();
-  while (!store.set(HIST_KEY, drives) && drives.length > 1) drives.shift();
+  if (store.set(HIST_KEY, drives)) return true;
+  drives.pop(); delete s.diag; dlog('storage-full', { drives: drives.length });
+  toast('No room to save this drive, so it stays open. In History, export and delete an old drive, then try again.');
+  return false;
 }
 function startNewDrive() {
   const n = counts(session.events).tx;
   if (session.events.length && !confirm(`Save this drive (${n} beacon${n === 1 ? '' : 's'}) to History and start a new one?`)) return;
-  archive(session); session = newSession(); dlog('new-drive'); saveSession(); closeView(); render(); renderHistory();
+  if (!archive(session)) return;
+  session = newSession(); dlog('new-drive'); saveSession(); closeView(); render(); renderHistory();
 }
 $('bNew').onclick = startNewDrive;
 $('bRescore').onclick = () => rescoreDrive(session);
@@ -1274,7 +1450,16 @@ $('bPlay').onclick = () => {
 const OFFLINE_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#161514' } }] };
 let styleFallback = false;
 let map = null, mapReady = false, meMarker = null, stnMarkers = new Map(), popup = null, firstFix = true, lastTouch = 0, userZoomAt = 0;
-const CELL_COLORS = ['match', ['get', 'state'], 'heard', '#4fb06d', 'missed', '#d9534f', '#e08c1a'];
+// Red and green look alike to some drivers, so there is a second set (blue, orange, yellow). The page reads the same colors from CSS.
+const PALETTES = { std: ['#4fb06d', '#d9534f', '#e08c1a'], cb: ['#56b4e9', '#d55e00', '#f0e442'] };
+const pal = () => PALETTES[settings.colors] || PALETTES.std;
+const resultColor = prop => ['match', ['get', prop], 'heard', pal()[0], 'missed', pal()[1], pal()[2]];
+function applyColors() {
+  for (const [i, v] of ['--green', '--red', '--wait'].entries()) document.documentElement.style.setProperty(v, pal()[i]);
+  if (map && mapReady && map.getLayer('cells-fill')) {
+    map.setPaintProperty('cells-fill', 'fill-color', resultColor('state')); map.setPaintProperty('cells-line', 'line-color', resultColor('state')); map.setPaintProperty('beacons', 'circle-color', resultColor('res'));
+  }
+}
 function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
 
 function initMap() {
@@ -1299,32 +1484,45 @@ function initMap() {
   map.on('zoomstart', e => { if (e.originalEvent) { lastTouch = Date.now(); userZoomAt = Date.now(); } });
   map.on('click', 'cells-fill', e => {
     const p = e.features[0].properties, by = JSON.parse(p.by || '{}');
-    const byTxt = Object.keys(by).length ? 'Repeated by ' + Object.entries(by).map(([k, v]) => `${esc(k)} (${v})`).join(', ') : 'No repeats heard';
+    const byTxt = Object.keys(by).length ? 'Heard by ' + Object.entries(by).map(([k, v]) => `${esc(k)} (${v})`).join(', ') : 'Nobody reported hearing it';
     showPopup(e.lngLat, `<b>${p.beacons} beacon${p.beacons == 1 ? '' : 's'} here</b><br>${p.heard} heard · ${p.missed} not heard${p.pending > 0 ? ' · ' + p.pending + ' waiting' : ''}<br><span style="color:var(--dim)">${byTxt}</span>`);
+    const g = e.features[0].geometry.coordinates[0]; drawLinks({ lon: (g[0][0] + g[2][0]) / 2, lat: (g[0][1] + g[2][1]) / 2 }, Object.keys(by).map(k => k.replace(' (iGate)', '')));
   });
   map.on('click', 'beacons', e => {
     const p = e.features[0].properties;
-    showPopup(e.lngLat, `<b>${fmtTime(+p.t)}</b><br>${p.heard === 'true' ? 'Heard by ' + esc(p.by) : p.heard === 'false' ? 'Nothing heard' : 'Waiting'}<br><span style="color:var(--dim)">GPS ±${p.acc} m</span>`);
+    const ev = shown().find(x => x.kind === 'tx' && x.t === +p.t), l = ev && evLoc(ev, settings.acc), pos = heardPositions(view ? view.session : session);
+    const calls = ev ? [...new Set([...(ev.igates || []), ...directHearers(ev)])] : [];
+    const far = calls.filter(c => l && pos[c]).map(c => `${esc(c)}: ${distTxt(kmBetween(l, pos[c]))}`).join('<br>');
+    showPopup(e.lngLat, `<b>${fmtTime(+p.t)}</b><br>${p.res === 'heard' ? 'Heard by ' + esc(p.by) + esc(p.sig) : p.res === 'missed' ? 'Not heard' : 'Waiting'}${far ? '<br>' + far : ''}<br><span style="color:var(--dim)">${p.acc === '' ? 'Position from the tracker' : 'GPS ±' + p.acc + ' m'}</span>`);
+    if (l) drawLinks(l, calls);
   });
   for (const l of ['cells-fill', 'beacons']) {
     map.on('mouseenter', l, () => map.getCanvas().style.cursor = 'pointer');
     map.on('mouseleave', l, () => map.getCanvas().style.cursor = '');
   }
 }
+// Dashed lines from a tapped beacon or square to the stations that heard it, where their positions are known.
+function drawLinks(from, calls) {
+  const pos = heardPositions(view ? view.session : session), src = map.getSource('links'); if (!src) return;
+  src.setData({ type: 'FeatureCollection', features: calls.filter(c => pos[c]).map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[from.lon, from.lat], [pos[c].lon, pos[c].lat]] } })) });
+}
 function showPopup(ll, html) {
-  if (popup) popup.remove();
+  if (popup) { const old = popup; popup = null; old.remove(); }
   popup = new maplibregl.Popup({ closeButton: true, maxWidth: '260px' }).setLngLat(ll).setHTML(html).addTo(map);
+  const mine = popup; popup.on('close', () => { if (popup === mine && map.getSource('links')) map.getSource('links').setData(emptyFC()); });
 }
 function addLayers() {
   map.addSource('cells', { type: 'geojson', data: emptyFC() });
   map.addSource('track', { type: 'geojson', data: emptyFC() });
   map.addSource('beacons', { type: 'geojson', data: emptyFC() });
-  map.addLayer({ id: 'cells-fill', type: 'fill', source: 'cells', paint: { 'fill-color': CELL_COLORS, 'fill-opacity': 0.5 } });
-  map.addLayer({ id: 'cells-line', type: 'line', source: 'cells', paint: { 'line-color': CELL_COLORS, 'line-width': 1.2, 'line-opacity': 0.9 } });
+  map.addSource('links', { type: 'geojson', data: emptyFC() });
+  map.addLayer({ id: 'cells-fill', type: 'fill', source: 'cells', paint: { 'fill-color': resultColor('state'), 'fill-opacity': 0.5 } });
+  map.addLayer({ id: 'cells-line', type: 'line', source: 'cells', paint: { 'line-color': resultColor('state'), 'line-width': 1.2, 'line-opacity': 0.9 } });
   map.addLayer({ id: 'track', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5aa3e0', 'line-width': 3, 'line-opacity': 0.75 } });
+  map.addLayer({ id: 'links', type: 'line', source: 'links', paint: { 'line-color': '#f1e8d8', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': 0.9 } });
   map.addLayer({ id: 'beacons', type: 'circle', source: 'beacons', paint: {
     'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7],
-    'circle-color': ['match', ['get', 'heard'], 'true', '#4fb06d', 'false', '#d9534f', '#e08c1a'],
+    'circle-color': resultColor('res'),
     'circle-stroke-color': '#131211', 'circle-stroke-width': 1.5 } });
   mapReady = true;
   renderMap(shown());
@@ -1341,16 +1539,18 @@ function renderMap(ev) {
   for (const e of ev) { const l = evLoc(e, settings.acc); if (!l) continue; if (!prev || prev.lat !== l.lat || prev.lon !== l.lon) pts.push([l.lon, l.lat]); prev = l; }
   map.getSource('track').setData({ type: 'FeatureCollection', features: pts.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } }] : [] });
   map.getSource('beacons').setData({ type: 'FeatureCollection', features: ev.filter(e => e.kind === 'tx' && evLoc(e, settings.acc)).map(e => { const l = evLoc(e, settings.acc); return {
-    type: 'Feature', properties: { t: e.t, heard: isHeard(e) ? 'true' : String(e.heard), acc: l.acc,
+    type: 'Feature', properties: { t: e.t, res: beaconResult(e), acc: l.acc == null ? '' : l.acc, sig: sigTxt(e),
       by: [...new Set((e.echoes || []).flatMap(x => x.by)), ...(e.igates || []).map(g => g + ' (iGate)')].join(', ') },
     geometry: { type: 'Point', coordinates: [l.lon, l.lat] } }; }) });
   renderStations(ev);
 }
-// Other stations whose position we decoded, as labelled chips. Digipeaters get an amber ring.
+// Other stations whose position we decoded, as labelled chips. Digipeaters, and iGates that heard us, get an amber ring.
 function renderStations(ev) {
   const digis = new Set(ev.flatMap(e => e.by || []));
   const last = new Map();
   for (const e of ev) if (e.kind === 'rx' && e.pos) last.set(e.raw.split('>')[0], e.pos);
+  const sess = view ? view.session : session, heardBy = new Set(ev.flatMap(e => e.igates || []));
+  for (const [c, p] of Object.entries(sess.gates || {})) if (heardBy.has(c) && !last.has(c)) last.set(c, { lat: p[0], lon: p[1] });
   for (const [call, m] of stnMarkers) if (!last.has(call)) { m.remove(); stnMarkers.delete(call); }
   for (const [call, pos] of last) {
     let m = stnMarkers.get(call);
@@ -1359,7 +1559,7 @@ function renderStations(ev) {
       m = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([pos.lon, pos.lat]).addTo(map);
       stnMarkers.set(call, m);
     } else m.setLngLat([pos.lon, pos.lat]);
-    m.getElement().classList.toggle('digi', digis.has(call));
+    m.getElement().classList.toggle('digi', digis.has(call) || heardBy.has(call));
   }
 }
 function updateMe() {
@@ -1564,10 +1764,17 @@ $('bDisconnect').onclick = () => {
 $('call').addEventListener('change', () => { try { localStorage.setItem(CALL_KEY, myCall()); } catch (e) {} });
 
 // ---------- settings ----------
-$('win').value = String(settings.win); $('acc').value = String(settings.acc); $('beepSet').value = settings.beep;
+$('win').value = String(settings.win); $('acc').value = String(settings.acc); $('beepSet').value = settings.beep; $('unitSet').value = settings.units; $('colorSet').value = settings.colors;
 $('win').onchange = () => { settings.win = +$('win').value; saveSettings(); };
 $('acc').onchange = () => { settings.acc = +$('acc').value; saveSettings(); render(); };
-$('beepSet').onchange = () => { settings.beep = $('beepSet').value; saveSettings(); };
+$('beepSet').onchange = () => { settings.beep = $('beepSet').value; saveSettings(); if (settings.beep === 'all') tones([[660, 0, 0.12], [990, 0.13, 0.2]]); };
+$('unitSet').onchange = () => { settings.units = $('unitSet').value; saveSettings(); render(); };
+$('colorSet').onchange = () => { settings.colors = $('colorSet').value; saveSettings(); applyColors(); };
+// Chrome offers to install the page as an app. Then it opens full screen from its own icon, without the address bar.
+let installAsk = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; $('installCard').style.display = ''; });
+addEventListener('appinstalled', () => { installAsk = null; $('installCard').style.display = 'none'; dlog('installed'); });
+$('bInstall').onclick = () => { if (installAsk) installAsk.prompt(); };
 $('bWipe').onclick = () => {
   if (!confirm('Delete the current drive and every saved drive on this phone? Export anything you want to keep first.')) return;
   drives = []; store.set(HIST_KEY, drives); session = newSession(); saveSession(); closeView(); render(); renderHistory();
@@ -1637,8 +1844,8 @@ async function api(path) {
     const r = await fetch(API_BASE + path, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     const body = await r.json().catch(() => ({}));
     const ms = Date.now() - t0;
-    // the diagnostic log keeps failures and slow answers, and every iGate lookup (what was asked and how much came back)
-    if (!r.ok || ms > 3000 || p === '/v1/heard') dlog('api', { p, s: r.status, ms, n: body && body.packets ? body.packets.length : undefined });
+    // the diagnostic log keeps failures and slow answers
+    if (!r.ok || ms > 3000) dlog('api', { p, s: r.status, ms, n: body && body.packets ? body.packets.length : undefined });
     return { ok: r.ok, status: r.status, body };
   } catch (e) {
     dlog('api', { p, err: String((e && e.name) || e).slice(0, 40), ms: Date.now() - t0 });
@@ -1668,22 +1875,50 @@ async function checkHealth() {
 window.addEventListener('online', checkHealth);
 window.addEventListener('offline', () => setOutage('offline'));
 
-// Ask the server which iGates gated our recent beacons. Each beacon is checked until it is 30 minutes old.
-let igBusy = false;
+// Ask the server which iGates heard our beacons. A beacon is asked about until it is 30 minutes old, and however old it is until the server has
+// answered once (up to the 7 days it can look back), so a drive through a dead zone is completed later, also when it is already in History.
+let igBusy = false, igLast = '';
+const LOOKBACK_MS = 6.9 * 86400000;
+function applyHearings(sess, m, body) {
+  let news = 0;
+  for (const [b, hits] of m) {
+    const had = isHeard(b), was = (b.igates || []).length + (b.hits || []).filter(h => h.rssi != null).length;
+    b.igates = [...new Set([...(b.igates || []), ...hits.map(h => h.call)])];
+    b.hits = b.igates.map(c => hits.find(h => h.call === c) || (b.hits || []).find(h => h.call === c) || { call: c, direct: false });
+    if (!had && sess === session) heardSound(b);
+    if (b.igates.length + b.hits.filter(h => h.rssi != null).length !== was) news++;
+  }
+  for (const [c, p] of Object.entries((body && body.igates) || {})) if (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])) (sess.gates = sess.gates || {})[c] = p;
+  return news;
+}
+function igatesDue(sess, now) {
+  return sess.events.filter(e => e.kind === 'tx' && e.body && now - e.t > 15000 && (e.ask || (now - e.t < 1800000 && !(e.igates && e.igates.length))));
+}
 async function checkIgates() {
-  if (igBusy || !apiUp || view) return;
-  const call = session.tracker || myCall(); if (!call) return;
+  if (igBusy || !apiUp) return;
   const now = Date.now();
-  const due = session.events.filter(e => e.kind === 'tx' && e.body && !(e.igates && e.igates.length) && now - e.t > 15000 && now - e.t < 1800000);
-  if (!due.length) return;
+  let gone = false;
+  for (const s of [session, ...drives]) for (const e of s.events) if (e.ask && now - e.t > LOOKBACK_MS) { delete e.ask; gone = true; }   // too old to ask about
+  const sess = igatesDue(session, now).length ? session : drives.find(s => s.events.some(e => e.ask));
+  if (gone) store.set(HIST_KEY, drives);
+  if (!sess) return;
+  const call = sess.tracker || myCall(), due = igatesDue(sess, now); if (!call || !due.length) return;
   igBusy = true;
   try {
-    const since = new Date(Math.min(...due.map(beaconFrom)) - 60000).toISOString();
-    const r = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(since)}`);
+    const from = Math.max(Math.min(...due.map(beaconFrom)) - 60000, now - LOOKBACK_MS), to = Math.min(now, Math.max(...due.map(e => e.t)) + 180000);
+    const r = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(new Date(from).toISOString())}` + (to < now ? `&until=${encodeURIComponent(new Date(to).toISOString())}` : ''));
     if (r.ok) {
-      const m = matchIgates(due, r.body.packets || []);
-      dlog('igate-check', { beacons: due.length, packets: (r.body.packets || []).length, matched: m.size });
-      if (m.size) { for (const [b, list] of m) b.igates = list; saveSession(); render(); }
+      const all = sess.events.filter(e => e.kind === 'tx' && e.body && e.t >= from - 120000);
+      const news = applyHearings(sess, matchHearings(all, r.body.packets || []), r.body);
+      let answered = 0;
+      for (const e of due) if (e.ask && now - e.t > settings.win * 1000) { delete e.ask; answered++; }
+      const line = due.length + '/' + (r.body.packets || []).length + '/' + news;
+      if (news || line !== igLast) dlog('igate-check', { beacons: due.length, packets: (r.body.packets || []).length, matched: news });
+      igLast = line;
+      if (news || answered) {
+        if (sess === session) saveSession(); else store.set(HIST_KEY, drives);
+        if (!view || view.session === sess) render(); else if ($('paneHist').classList.contains('on')) renderHistory();
+      }
     } else if (r.status >= 500) { checkHealth(); }
   } catch (e) { checkHealth(); }
   igBusy = false;
@@ -1706,6 +1941,7 @@ function stTable(rows, cols) {
   if (!rows.length) return '<div class="note">Nothing yet.</div>';
   return '<table class="st">' + rows.map(r => '<tr>' + cols.map(([k, cls, f]) => `<td class="${cls || ''}">${esc(f ? f(r) : String(r[k]))}</td>`).join('') + '</tr>').join('') + '</table>';
 }
+$('covLink').addEventListener('click', () => { $('covLink').href = '/wardriver/coverage/' + (lastFix ? '#10/' + lastFix.lat.toFixed(1) + '/' + lastFix.lon.toFixed(1) : ''); });   // open it on your own area
 async function loadStats() {
   clearTimeout(stTimer);
   if (!$('paneStats').classList.contains('on')) return;
@@ -1847,6 +2083,7 @@ checkHealth().then(checkIgates);
 
 $('bReport').href = $('betaBar').href = $('bugLink').href;
 initMap();
+applyColors();
 render();
 if (!myCall()) showPane('Conn');
 try { if (!localStorage.getItem(HOWTO_KEY)) showHowto(true); } catch (e) { showHowto(true); }

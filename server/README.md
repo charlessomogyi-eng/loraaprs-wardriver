@@ -13,7 +13,7 @@ quiet for 5 minutes (watchdog).
 - `monitor.py`: a health check every 5 minutes that pings Healthchecks.io (so you
   hear about it even if the whole machine dies), and an emailed report 4 times a day.
 
-Next: a public coverage map.
+The public coverage map is built from the same packets.
 
 Python 3 standard library only, no packages to install.
 
@@ -89,6 +89,8 @@ sudo systemctl restart loraaprs-wardriver-listener
 python3 server/test_listener.py
 python3 server/test_api.py
 python3 server/test_board.py
+python3 server/test_rollup.py
+python3 server/test_signals.py
 ```
 
 ## Stats
@@ -202,3 +204,18 @@ Both are optional and both are used by the 5-minute check (`monitor.py check`), 
 - `python3 /opt/loraaprs-wardriver/server/monitor.py alert-test` sends one test line to the private channel only.
 
 Test: `python3 server/test_status.py`.
+
+## Running summary (rollup.db)
+
+`rollup.py` counts each packet once into small tables, so the leaderboard and the coverage map stay fast and small in memory however
+much history there is. The API process keeps it up to date. The first start after an update reads all stored packets, which can take a few
+minutes; until then the leaderboard and the coverage map answer "not ready". The file can be deleted at any time and is rebuilt
+(only the `daily` totals of days no longer stored are lost).
+
+## Signal strength (experimental)
+
+Some LoRa iGates can send RSSI and SNR to APRS-IS with each packet, in the CA2RXU iGate firmware with the setting "Send IS2 Metadata
+(RSSI/SNR) to APRS-IS". Only servers and clients that speak IS2, the new protocol in aprsc, carry these values. `signals.py` makes a second read-only
+connection to receive them (`IS2_SERVER`, default `is2.aprs2.net`; set it to nothing to switch it off) and `/v1/heard` adds `rssi` and `snr` to
+the packets that have them. IS2 is marked as work in progress by its authors. This reader was tested against a stand-in server written from the
+published protocol. If it cannot connect, nothing else is affected; its events are in the operations log under `signals`.

@@ -38,7 +38,7 @@ store("N0BAD-9>APLRT1,qAR,W1GATE-10:!5500.00N/10030.00W>", 700)
 # too old for the 7-day window
 store(f"N0OLD-9>APLRT1,WIDE1-1,qAR,W1GATE-10:{pos(30, 26.00)}", 60 * 24 * 10)
 db.commit()
-env = dict(os.environ, WARDRIVER_DB=dbp, USAGE_DB=os.path.join(d, "usage.db"), API_PORT="8799")
+env = dict(os.environ, OPS_DB=os.path.join(d, "ops.db"), WARDRIVER_DB=dbp, USAGE_DB=os.path.join(d, "usage.db"), API_PORT="8799")
 p = subprocess.Popen([sys.executable, os.path.join(HERE, "api.py")], env=env, stdout=subprocess.DEVNULL)
 
 
@@ -91,7 +91,7 @@ finally:
 # truncation, in this process with the same data
 os.environ["WARDRIVER_DB"] = dbp
 import importlib, api as A3
-importlib.reload(A3)
+A3.rollup.ROLLUP_DB = os.path.join(d, "rollup.db")
 A3.DB = dbp
 A3.refresh_coverage(7)
 A3.COVERAGE_MAX_TILES = 3
