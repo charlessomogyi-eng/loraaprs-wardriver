@@ -302,4 +302,21 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.strictEqual(c.guessCallsign({ events: [] }), '');
 }
 
+// --- a beacon logged late (page in the background, packets delivered when the phone woke up) is still matched to its iGate copy ---
+{
+  const T = Date.UTC(2026, 11, 21, 12, 0, 0);
+  const body = '=3945.00N/08300.00W>late one';
+  const fresh = { t: T, kind: 'tx', body, fix: { t: T - 300, age: 300 } };
+  const late = { t: T + 510000, kind: 'tx', body, fix: { t: T, age: 510000 } };       // logged 8.5 minutes after its last fix
+  assert.ok(!c.lateLogged(fresh) && c.lateLogged(late) && !c.lateLogged({ t: 1, kind: 'tx' }) && !c.lateLogged(null));
+  assert.strictEqual(c.beaconFrom(late), T);
+  assert.strictEqual(c.beaconFrom(fresh), T);
+  // the iGate heard it 3 minutes after the last fix, five minutes before the app logged it
+  const pk = { rx_utc: new Date(T + 180000).toISOString(), igate: 'N0GATE-10', rf: 1, info: body };
+  assert.deepStrictEqual(c.matchIgates([late], [pk]).get(late), ['N0GATE-10']);
+  assert.strictEqual(c.matchIgates([fresh], [pk]).size, 0);                           // for a normal beacon that is far too late
+  // before the last fix is still too early
+  assert.strictEqual(c.matchIgates([late], [Object.assign({}, pk, { rx_utc: new Date(T - 20000).toISOString() })]).size, 0);
+}
+
 console.log('all parser tests passed');

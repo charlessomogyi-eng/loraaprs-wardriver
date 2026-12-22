@@ -605,13 +605,19 @@ function samePayload(body, info) {
   const a = parsePosition(body || ''), b = parsePosition(info || '');
   return !!(a && b && a.lat === b.lat && a.lon === b.lon && a.table === b.table && a.symbol === b.symbol);
 }
+// A beacon can be logged late: when the page is in the background (another app on top, screen off) the phone holds back the
+// Bluetooth packets and the app stamps them all with the moment it wakes up. Such a beacon carries a fix that is minutes old
+// (fix.age). It was really sent somewhere between that fix and the logging time, so that is where to look for the iGate's copy.
+const LATE_AGE_MS = 60000;
+function lateLogged(e) { return !!(e && e.fix && e.fix.age > LATE_AGE_MS && e.fix.t < e.t); }
+function beaconFrom(e) { return lateLogged(e) ? e.fix.t : e.t; }
 function matchIgates(beacons, packets, windowMs = 120000) {
   const out = new Map();
   for (const p of packets) {
     if (!p.rf || !p.igate) continue;
     const t = Date.parse(p.rx_utc);
     for (const b of beacons) {
-      if (t < b.t - 5000 || t > b.t + windowMs || !samePayload(b.body, p.info)) continue;
+      if (t < beaconFrom(b) - 5000 || t > b.t + windowMs || !samePayload(b.body, p.info)) continue;
       const list = out.get(b) || [];
       if (!list.includes(p.igate)) list.push(p.igate);
       out.set(b, list);
@@ -757,12 +763,12 @@ function guessCallsign(sess) {
   return best;
 }
 
-if (typeof module !== 'undefined') module.exports = { rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+if (typeof module !== 'undefined') module.exports = { lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-21j';
+const APP_VERSION = 'beta 2026-12-21k';
 const API_BASE = 'https://api.loraaprs.io';
 const HOWTO_KEY = 'lora-wardrive-howto-seen-v2';
 const STARTCARD_KEY = 'lora-wardrive-startcard-off-v1';
@@ -1068,7 +1074,7 @@ async function rescoreDrive(s) {
     const txs = d.events.filter(e => e.kind === 'tx' && e.body);
     let note = '';
     if (txs.length) {
-      const t0 = Math.min(...txs.map(e => e.t)) - 60000, t1 = Math.max(...txs.map(e => e.t)) + 180000;
+      const t0 = Math.min(...txs.map(beaconFrom)) - 60000, t1 = Math.max(...txs.map(e => e.t)) + 180000;
       if (t1 - t0 > 7 * 86400000 || Date.now() - t0 > 7 * 86400000) note = 'Digipeater results are updated. This drive is older than 7 days, so the iGate results could not be asked for again.';
       else {
         try {
@@ -1474,7 +1480,7 @@ async function checkIgates() {
   if (!due.length) return;
   igBusy = true;
   try {
-    const since = new Date(Math.min(...due.map(e => e.t)) - 60000).toISOString();
+    const since = new Date(Math.min(...due.map(beaconFrom)) - 60000).toISOString();
     const r = await api(`/v1/heard?call=${encodeURIComponent(call)}&since=${encodeURIComponent(since)}`);
     if (r.ok) {
       const m = matchIgates(due, r.body.packets || []);
