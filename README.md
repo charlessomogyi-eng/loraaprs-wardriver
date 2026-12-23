@@ -33,7 +33,7 @@ digipeater would help most.
 2. **Server** (running, see [server/](server/)): a read-only APRS-IS listener that records
    which beacons reached the internet through an RF iGate, and an API the phone page asks.
    It also feeds a public [coverage map](https://loraaprs.io/wardriver/coverage/).
-3. **Native Android app** (later): for screen-off, background logging.
+3. **Android app** (beta, see below): the same page with recording in the background.
 
 ## Announcements
 
@@ -68,8 +68,9 @@ The phone screen must stay on: the page holds a Wake Lock, but browsers pause pa
 
 MIT. See [LICENSE](LICENSE).
 
-## Android test app
+## Android app (beta)
 
 `android/` is a small Android app around the same phone page. It loads the page from loraaprs.io and gives it the phone's own Bluetooth and location through a
-foreground service, so recording is expected to continue with another app on top or the screen off. GitHub Actions builds it on every change and puts the test build on
-the [android-test release](https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/tag/android-test). Test builds are signed with a temporary test key.
+foreground service, so recording is expected to continue with another app on top or the screen off. GitHub Actions builds it on every change under `android/` and puts it on
+the [android-beta release](https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/tag/android-beta). The build is signed with a key kept in the repository secret
+`SIGNING_KEY`; a fork without that secret only compiles the app and publishes nothing.

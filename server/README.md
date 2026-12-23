@@ -113,6 +113,9 @@ an iGate heard on RF are counted, and fixed stations are left out. `grid` limits
 
 ## Coverage map
 
+`GET /v1/live` returns every station heard with a position in the last 24 hours, for the live map at loraaprs.io/live/. Each answer has a `next`
+number; `GET /v1/live?since=<next>` returns only the stations heard after it. The list is kept in memory and built from the packets at start.
+
 `GET /v1/coverage?days=7|30&bbox=W,S,E,N` returns the zoom-16 map squares where an iGate heard a station on RF,
 from the same stored packets, for the community map at `/wardriver/coverage/`. Each square has the number of distinct
 stations heard there, the number of iGates that heard them, how many packets were heard by an iGate directly (no

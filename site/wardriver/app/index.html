@@ -207,6 +207,7 @@
 <body>
 <a class="beta" id="betaBar" href="mailto:wardriver@loraaprs.io"><b>BETA</b>Please report bugs, issues and concerns ›</a>
 <div class="notice" id="notice" role="status"></div>
+<a class="notice" id="newApp" href="https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/download/android-beta/wardriver.apk"></a>
 <div class="outage" id="outage" role="status"></div>
 <button class="linkbar" id="linkBar" type="button" aria-live="polite"></button>
 
@@ -915,7 +916,7 @@ if (typeof module !== 'undefined') module.exports = { matchHearings, kmBetween, 
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22h';
+const APP_VERSION = 'beta 2026-12-22i';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1039,7 +1040,7 @@ else if ('geolocation' in navigator) {
 
 // ---------- screen wake lock ----------
 async function holdWake() {
-  if (NATIVE) { NATIVE.keepScreen(true); setWake('ok', 'will stay on, and it may be off: the app records in the background'); return; }
+  if (NATIVE) { NATIVE.keepScreen(true); setWake('ok', 'stays on while Wardriver is showing. You can turn it off or use another app: recording goes on'); return; }
   try {
     wakeLock = await navigator.wakeLock.request('screen');
     setWake('ok', 'will stay on'); dlog('wake', 'held');
@@ -2127,6 +2128,19 @@ async function checkNotice() {
 window.addEventListener('online', checkNotice);
 setInterval(checkNotice, 300000);
 checkNotice();
+// The Android app does not update itself, so say when there is a newer build. Tapping the bar downloads it in the phone's browser.
+async function checkNewApp() {
+  if (!NATIVE) return;
+  try {
+    const mine = /^beta (\d+)$/.exec(JSON.parse(NATIVE.info()).app || ''); if (!mine) return;
+    const r = await fetch('https://api.github.com/repos/charlessomogyi-eng/loraaprs-wardriver/releases/tags/android-beta', { signal: AbortSignal.timeout(8000) });
+    const newest = r.ok && /beta (\d+)$/.exec((await r.json()).name || '');
+    if (!newest || +newest[1] <= +mine[1]) return;
+    $('newApp').textContent = `New app version (beta ${newest[1]}, you have ${mine[1]}). Tap to download, then open the file. Your drives stay.`;
+    $('newApp').classList.add('on');
+  } catch (e) { /* no connection: ask again at the next start */ }
+}
+checkNewApp();
 
 // ---------- offline copy (sw.js): the page and the map library open even without a connection ----------
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

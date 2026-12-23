@@ -8,12 +8,14 @@ android {
         minSdk 26
         targetSdk 34
         versionCode run
-        versionName "test ${run}"
+        versionName "beta ${run}"
     }
-    // The build passes the place of its test key, so every test build has the same signature and installs over the last one.
-    def key = System.getenv('TEST_KEYSTORE')
-    if (key) signingConfigs { debug { storeFile file(key); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
+    // The build passes the signing key and its password from the repository's secrets. Neither is ever in the repository.
+    def key = System.getenv('SIGNING_STORE')
+    if (key) signingConfigs { release { storeFile file(key); storeType 'pkcs12'; keyAlias 'wardriver'
+        storePassword System.getenv('SIGNING_PASS'); keyPassword System.getenv('SIGNING_PASS') } }
+    buildTypes { release { minifyEnabled false; if (key) signingConfig signingConfigs.release } }
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    lint { abortOnError false }
+    lint { abortOnError false; checkReleaseBuilds false }
 }

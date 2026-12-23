@@ -1,4 +1,4 @@
-name: Android test app
+name: Android app
 on:
   push:
     branches: [main]
@@ -16,22 +16,37 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
-      # The same test signing key for every build, so a new build installs over the old one. It is not in the repository.
-      - uses: actions/cache@v4
-        with: { path: ~/test-key, key: test-signing-key-v2 }
-      - name: Make the test key if there is none
-        run: |
-          mkdir -p ~/test-key
-          test -f ~/test-key/test.keystore || keytool -genkeypair -keystore ~/test-key/test.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Wardriver test"
+      # The signing key is one repository secret, SIGNING_KEY, written as password:key-file-in-base64. Every published build must be
+      # signed with the same key, or phones refuse the update. Without the secret (in a fork, say) the app is only compiled.
       - name: Build
-        run: export TEST_KEYSTORE=$HOME/test-key/test.keystore; cd android && gradle --no-daemon assembleDebug > ../build.log 2>&1
-      - name: Publish the test app
+        id: build
+        env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+        run: |
+          KEY=$(printf '%s' "$SIGNING_KEY" | tr -d '[:space:]')
+          if [ -z "$KEY" ]; then
+            (cd android && gradle --no-daemon assembleDebug > ../build.log 2>&1)
+            echo "COMPILED OK run $GITHUB_RUN_NUMBER, no signing key, nothing published" >> build.log
+            exit 0
+          fi
+          export SIGNING_STORE=$RUNNER_TEMP/key.p12 SIGNING_PASS="${KEY%%:*}"
+          echo "::add-mask::$SIGNING_PASS"
+          echo "::add-mask::${KEY#*:}"
+          printf '%s' "${KEY#*:}" | base64 -d > "$SIGNING_STORE" || { echo "SIGNING_KEY is not readable" > build.log; exit 1; }
+          keytool -list -keystore "$SIGNING_STORE" -storepass "$SIGNING_PASS" -alias wardriver > /dev/null 2>&1 || { echo "SIGNING_KEY is not a valid key" > build.log; exit 1; }
+          (cd android && gradle --no-daemon assembleRelease > ../build.log 2>&1); R=$?
+          rm -f "$SIGNING_STORE"
+          [ $R = 0 ] || exit $R
+          cp android/app/build/outputs/apk/release/app-release.apk wardriver.apk
+          SIGNER=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs wardriver.apk | grep -m1 'SHA-256') || { echo "The app is not signed" >> build.log; exit 1; }
+          echo "signed=yes" >> "$GITHUB_OUTPUT"
+          echo "BUILD OK run $GITHUB_RUN_NUMBER $(sha256sum wardriver.apk) $SIGNER" >> build.log
+      - name: Publish
+        if: steps.build.outputs.signed == 'yes'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk wardriver-test.apk
-          gh release view android-test >/dev/null 2>&1 || gh release create android-test --prerelease --title "Android test app" --notes "Test build of the Wardriver Android app. Beta: expect problems."
-          gh release upload android-test wardriver-test.apk --clobber
-          echo "BUILD OK run $GITHUB_RUN_NUMBER $(sha256sum wardriver-test.apk)" >> build.log
+          gh release view android-beta >/dev/null 2>&1 || gh release create android-beta --prerelease --title "Wardriver for Android" --notes "Beta"
+          gh release upload android-beta wardriver.apk --clobber
+          gh release edit android-beta --prerelease --title "Wardriver for Android, beta $GITHUB_RUN_NUMBER" --notes "Beta. Built $(date -u +%Y-%m-%d). Install steps: https://loraaprs.io/wardriver/"
       - name: Keep the build log on its own branch
         if: always()
         run: |

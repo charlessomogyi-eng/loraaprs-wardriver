@@ -16,8 +16,11 @@ Listens on 127.0.0.1 only; the public reaches it through a Cloudflare Tunnel
   GET /v1/coverage?days=7&bbox=W,S,E,N
                                     map squares (zoom 16) where an iGate heard a station on RF, over the last 7 or 30
                                     days, and the iGates that did the hearing; bbox is optional
+  GET /v1/live?since=N              every station heard with a position in the last 24 hours, for the live map; with since
+                                    (the "next" of the last answer) only the stations heard after that
 """
 import contextlib
+import gzip
 import heapq
 import json
 import math
@@ -33,6 +36,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import live
 import opslog
 import rollup
 import signals
@@ -555,7 +559,25 @@ def leaderboard(q):
                  "igates": top_of(view, "igates", "igates"), "you": you}
 
 
-KNOWN_PATHS = {"/v1/health", "/v1/heard", "/v1/stats", "/v1/leaderboard", "/v1/coverage"}
+# ---------------------------------------------------------------- live map
+_live = live.Live(DB)
+
+
+def live_refresher():
+    while True:
+        _timed("live", "24 h", lambda _: _live.update(), None)
+        time.sleep(live.EVERY_S)
+
+
+def live_map(q):
+    try:
+        since = int(q.get("since", ["0"])[0] or "0")
+    except ValueError:
+        return 400, {"error": "since must be a number"}
+    return 200, _live.answer(since)
+
+
+KNOWN_PATHS = {"/v1/health", "/v1/heard", "/v1/stats", "/v1/leaderboard", "/v1/coverage", "/v1/live"}
 
 
 def parse_iso(t):
@@ -578,6 +600,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if len(body) > 20000 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            body = gzip.compress(body, 4)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.cors()
         self.end_headers()
@@ -612,6 +637,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(*leaderboard(parse_qs(u.query)))
             elif u.path == "/v1/coverage":
                 self.reply(*coverage(parse_qs(u.query)))
+            elif u.path == "/v1/live":
+                self.reply(*live_map(parse_qs(u.query)))
             else:
                 self.reply(404, {"error": "not found"})
         except sqlite3.Error as e:
@@ -621,7 +648,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"ok": False, "error": "internal error"})
             opslog.event("api", "error", f"{u.path}: {type(e).__name__}: {e}")
         finally:
-            if u.path in KNOWN_PATHS:                 # unknown paths (scanners) are not worth a row
+            polling = u.path == "/v1/live" and "since=" in u.query and self._status == 200     # an open live map asks every few seconds
+            if u.path in KNOWN_PATHS and not polling:                 # unknown paths (scanners) are not worth a row
                 opslog.request(u.path, self._status, (time.time() - t0) * 1000, self._call, self._n, self._span)
 
     def log_message(self, fmt, *args):
@@ -633,6 +661,7 @@ if __name__ == "__main__":
     threading.Thread(target=stats_refresher, daemon=True).start()
     threading.Thread(target=board_refresher, daemon=True).start()
     threading.Thread(target=coverage_refresher, daemon=True).start()
+    threading.Thread(target=live_refresher, daemon=True).start()
     threading.Thread(target=opslog.pruner, daemon=True).start()
     opslog.event("api", "info", f"started {VERSION}")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

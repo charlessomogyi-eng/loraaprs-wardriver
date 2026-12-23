@@ -22,6 +22,7 @@ import android.os.ParcelUuid;
 import android.provider.MediaStore;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsResult;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -77,6 +78,9 @@ public class MainActivity extends Activity {
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { core.event("log", "page process ended, reloading"); recreate(); return true; }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            // The page's own questions, titled with the app's name instead of the web address.
+            @Override public boolean onJsConfirm(WebView v, String url, String msg, JsResult r) { return ask(msg, r, true); }
+            @Override public boolean onJsAlert(WebView v, String url, String msg, JsResult r) { return ask(msg, r, false); }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (picked != null) picked.onReceiveValue(null);
                 picked = cb;
@@ -88,6 +92,17 @@ public class MainActivity extends Activity {
         core.poke = () -> web.evaluateJavascript("window.wdPoke&&wdPoke()", null);
         web.loadUrl(HOME);
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) requestPermissions(needed(), 1);
+    }
+
+    private boolean ask(String msg, JsResult r, boolean canSayNo) {
+        if (isFinishing()) { r.cancel(); return true; }
+        boolean[] yes = {false};
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Wardriver").setMessage(msg)
+                .setPositiveButton("OK", (d, w) -> yes[0] = true)
+                .setOnDismissListener(d -> { if (yes[0]) r.confirm(); else r.cancel(); });
+        if (canSayNo) b.setNegativeButton("Cancel", null);
+        b.show();
+        return true;
     }
 
     private static String[] needed() {
