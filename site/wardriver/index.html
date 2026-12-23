@@ -60,6 +60,7 @@
         <a href="#tracker">Tracker settings</a>
         <a href="#drive">First drive</a>
         <a href="#log">Reading the log</a>
+        <a href="#compare">Compare two drives</a>
         <a href="#trouble">Troubleshooting</a>
         <a href="#next">What is next</a>
         <a href="#credits">Credits</a>
@@ -161,7 +162,7 @@
         <li><b>Drive with the Map tab open</b><span>Each beacon colors a square: amber is waiting for an answer, green is heard, red is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</span></li>
         <li><b>Leave the phone alone while you move</b><span>If Bluetooth drops, the phone beeps and the page retries by itself for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap Connect again. If it will not come back, check the Bluetooth switch on the tracker.</span></li>
         <li><b>Stopping or walking away</b><span>On the Connect tab tap Disconnect, so the page does not keep chasing a link that is gone. The tracker keeps running on its own, and the page records nothing while you are away. Back in the car, tap Connect again. If the drive has been quiet for more than 10 minutes, the page asks whether to continue this drive (the same map keeps growing) or start a new one (this one is saved first).</span></li>
-        <li><b>Save and review your drive</b><span>Open the History tab. The This drive card shows your totals. Tap Export whole drive to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. To compare two antennas, drive the same route twice, give each drive a note, and use Compare two drives lower on the History tab. Start a new drive saves this one under Saved drives and begins a clear one. On a saved drive, View shows it on the map and plays it back, Export saves its file, and Delete removes it. Open file brings an exported file back. Under Export whole drive, Spreadsheet (CSV) saves one row per beacon for a spreadsheet, and Map track (GPX) saves the route and a pin for each beacon for other mapping apps. Drives live only on this phone, so export the ones you want to keep.</span></li>
+        <li><b>Save and review your drive</b><span>Open the History tab. The This drive card shows your totals. Tap Export whole drive to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. To compare two antennas, see <a href="#compare">Compare two drives</a>. Start a new drive saves this one under Saved drives and begins a clear one. On a saved drive, View shows it on the map and plays it back, Export saves its file, and Delete removes it. Open file, at the bottom of the tab, shows an exported file on the map; tap Save drive at the top to keep it. Under Export whole drive, Spreadsheet (CSV) saves one row per beacon for a spreadsheet, and Map track (GPX) saves the route and a pin for each beacon for other mapping apps. Drives live only on this phone, so export the ones you want to keep.</span></li>
       </ol>
       <p class="sub" style="margin-top:14px">These same steps are in the app: tap the <b>?</b> button at the top, or <b>Step-by-step instructions</b> on the Connect tab.</p>
       <div class="callout" style="margin-top:18px"><b>Expect a few dots, not a flood.</b> An 80-character packet takes about 3 seconds on the air at SF12 on a shared channel, and the dots follow your tracker's beacon rate. Beacon sparingly and keep the path short, as the <a href="/getting-started/#habits">good habits</a> say.</div>
@@ -178,6 +179,25 @@
       </div>
       <p class="sub" style="margin-top:14px">A red dot means nobody repeated the beacon in a way your tracker could hear, and no iGate reported it. It does not prove nobody received it.</p>
       <p class="sub">Want to see where LoRa APRS stations have been heard by anyone, not only on your drives? Try the <a href="/wardriver/coverage/">community coverage map (beta)</a>. It is built from what APRS-IS shows, so it has a square only where an iGate reported a station.</p>
+    </section>
+
+    <section id="compare" class="part">
+      <h2>Compare two drives</h2>
+      <p class="sub">Useful for trying two antennas, or two spots for the tracker in the car.</p>
+      <ol class="steps" style="margin-top:14px">
+        <li><b>Drive the route once</b><span>Use the first antenna. When you are parked, open the <strong>History</strong> tab, tap <strong>Add a note</strong> and write what you used, such as "stock antenna".</span></li>
+        <li><b>Start a new drive</b><span>Tap <strong>Start a new drive</strong> on the History tab. The first drive moves to <strong>Saved drives</strong>.</span></li>
+        <li><b>Drive the same route again</b><span>Change only the antenna. Keep the tracker in the same place, with the same power and beacon settings. Add a note to this drive too.</span></li>
+        <li><b>Open the comparison</b><span>On the History tab, scroll down past Saved drives to <strong>Compare two drives</strong>. Choose the drives in <strong>First</strong> and <strong>Second</strong>. It appears once you have two drives with beacons.</span></li>
+        <li><b>Choose who counts</b><span><strong>Count</strong> picks one iGate or digipeater, or <strong>Heard by anyone</strong>. For an antenna test, pick the same station you drove around.</span></li>
+      </ol>
+      <ul class="plain" style="margin-top:16px">
+        <li><b>What it shows.</b> How many beacons were heard on each drive, the farthest one, and a table by distance. "4 of 6" means 6 beacons were sent at that distance and 4 were heard.</li>
+        <li><b>Same spots.</b> It also compares only the places (within about 100 m) where both drives sent a beacon. That is the fairest number. With fewer than 10 such spots, drive the route again before trusting it.</li>
+        <li><b>Distances can be rough.</b> They use the position the iGate beacons, and some owners set that away from the real one.</li>
+        <li><b>Signal strength.</b> It appears only if the iGate reports it to APRS-IS. We have not seen one do this yet.</li>
+        <li><b>A drive from a file.</b> On the History tab, scroll to <strong>Open a file</strong>, tap <strong>Open file…</strong> and pick the exported .ndjson file. It opens on the map. Tap <strong>Save drive</strong> in the bar near the top, and it can be compared like any other.</li>
+      </ul>
     </section>
 
     <section id="trouble" class="part">
