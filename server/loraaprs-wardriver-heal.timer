@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for a stuck LoRa APRS Wardriver service every 2 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target

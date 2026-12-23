@@ -1,0 +1,31 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'server/**', 'test/**', '.github/workflows/tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run every test
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil python3-cairo > /dev/null
+          bad=0
+          node test/parser.test.js > out.txt 2>&1 && echo "ok parser" >> log.txt || { bad=1; echo "FAIL parser" >> log.txt; tail -20 out.txt >> log.txt; }
+          for t in server/test_*.py; do
+            /usr/bin/python3 "$t" > out.txt 2>&1 && echo "ok $t" >> log.txt || { bad=1; echo "FAIL $t" >> log.txt; tail -20 out.txt >> log.txt; }
+          done
+          cat log.txt
+          exit $bad
+      - name: Keep the last result on its own branch
+        if: always()
+        run: |
+          mkdir /tmp/log && (date -u; echo "${{ github.sha }}"; cat log.txt) > /tmp/log/tests.log
+          cd /tmp/log && git init -q -b tests-log && git add .
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Tests"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" tests-log

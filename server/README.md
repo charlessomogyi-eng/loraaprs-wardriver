@@ -194,6 +194,33 @@ sudo systemctl enable --now loraaprs-wardriver-globe.timer
 
 Test: `python3 server/test_globe.py`.
 
+## Watchdogs
+
+Four layers, so that one of them failing does not hide a problem:
+
+1. **systemd** restarts the API when it stops answering itself for 2 minutes, and the listener when APRS-IS is silent for 5 minutes. The
+   listener also reconnects to another APRS-IS server when it is connected but gets no packets for 3 minutes.
+2. **`heal.py`** (as root, every 2 minutes) restarts what is stuck in a way systemd cannot see, for example the tunnel when
+   `api.loraaprs.io` does not answer but the API itself does. At most once per 20 minutes and 5 times a day per service, and each
+   repair is announced in the infrastructure-alerts channel.
+3. **`monitor.py check`** (every 5 minutes, `checks.py`) looks at the services and timers, packets, database, disk, memory, load, clock,
+   API answers and their speed, failed requests, background jobs that stopped, restart loops, the web pages, the Android download, the
+   HTTPS certificates and the two outside map services. Alerts go to Discord and Healthchecks.io.
+4. **Outside the server:** Healthchecks.io alerts when the checks stop coming (the machine is off), and the GitHub workflow
+   `watch.yml` opens the app, plays the demo drive and opens the live map in a real browser every half hour and after each page
+   change. Set the repository secret `DISCORD_ALERTS_WEBHOOK` to get its failures in Discord as well as by email. GitHub may start it late, and
+   switches scheduled workflows off after 60 days without a commit.
+
+```
+sudo cp /opt/loraaprs-wardriver/server/*.service /opt/loraaprs-wardriver/server/*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart loraaprs-wardriver-api loraaprs-wardriver-listener
+sudo systemctl enable --now loraaprs-wardriver-heal.timer
+```
+
+See what the repair job thinks, without repairing: `sudo systemd-run --pipe -p EnvironmentFile=/etc/loraaprs-wardriver.env python3
+/opt/loraaprs-wardriver/server/heal.py --dry-run`. Test: `python3 server/test_watch.py`.
+
 ## App-health and infrastructure-alerts in Discord
 
 Two more settings in `/etc/loraaprs-wardriver.env` (webhook URLs are secrets: they live only in that file, never in the repo):

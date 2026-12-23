@@ -6,6 +6,12 @@ After=network.target loraaprs-wardriver-listener.service
 User=wardriver
 Group=wardriver
 EnvironmentFile=/etc/loraaprs-wardriver.env
+Type=notify
+NotifyAccess=main
+# The API asks itself for its health every 20 s. No answer for 2 minutes means it hangs, and systemd restarts it.
+WatchdogSec=120
+# If memory runs out, something else goes first.
+OOMScoreAdjust=-500
 ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/api.py
 Restart=always
 RestartSec=5

@@ -29,6 +29,8 @@ import re
 import sqlite3
 import threading
 import time
+import urllib.error
+import urllib.request
 from array import array
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
@@ -39,6 +41,7 @@ from urllib.parse import parse_qs, urlparse
 import live
 import opslog
 import rollup
+import sdwatch
 import signals
 from rollup import AIRBORNE_FT, MAX_AIR_REACH_KM, MAX_REACH_KM, km_between, tile16, used_hops
 
@@ -97,7 +100,36 @@ def health():
     size = sum(os.path.getsize(DB + x) for x in ("", "-wal") if os.path.exists(DB + x))
     ok = recent > 0
     return (200 if ok else 503), {"ok": ok, "version": VERSION, "now": iso(now), "last_packet": last,
-                                  f"packets_last_{STALE_MIN}_min": recent, "db_mb": round(size / 1e6, 1)}
+                                  f"packets_last_{STALE_MIN}_min": recent, "db_mb": round(size / 1e6, 1), "refresh_age_s": refresh_ages()}
+
+
+STARTED = time.time()
+
+
+def refresh_ages():
+    """Seconds since each background job last finished (since the start, if it never has), so the monitor can see one that is stuck."""
+    done = {"live": _live.done, "stats": min((_stats_cache[h][0] if h in _stats_cache else 0) for h in STATS_HOURS)}
+    for name, cache in (("leaderboard", _board_cache), ("coverage", _cov_cache)):
+        for d in BOARD_DAYS:
+            done[f"{name}_{d}d"] = cache[d][0] if d in cache else 0
+    return {k: int(time.time() - (v or STARTED)) for k, v in done.items()}
+
+
+WATCH_EVERY_S = 20
+
+
+def watchdog(url):
+    """Ask this API for its own health and tell systemd when an answer comes. If the API hangs, the messages stop and systemd restarts it
+    (WatchdogSec in the unit). Any answer counts, also a 503: a restart does not bring packets back."""
+    while True:
+        try:
+            urllib.request.urlopen(url, timeout=15).close()
+            sdwatch.notify("WATCHDOG=1")
+        except urllib.error.HTTPError:
+            sdwatch.notify("WATCHDOG=1")
+        except OSError as e:
+            print("watchdog: the API did not answer itself:", e, flush=True)
+        time.sleep(WATCH_EVERY_S)
 
 
 def heard(q):
@@ -587,6 +619,7 @@ def parse_iso(t):
 class Handler(BaseHTTPRequestHandler):
     server_version = VERSION
     sys_version = ""
+    timeout = 60                     # a connection that goes silent must not hold a thread for ever
 
     def cors(self):
         origin = self.headers.get("Origin", "")
@@ -619,8 +652,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         t0 = time.time()
         self._status, self._call, self._n, self._span = 500, None, None, None
+        self._quiet = False
         try:
             if u.path == "/v1/health":
+                self._quiet = self.headers.get("User-Agent", "").startswith("Python-urllib")      # our own watchdog, every 20 s
                 self.reply(*health())
             elif u.path == "/v1/heard":
                 q = parse_qs(u.query)
@@ -649,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
             opslog.event("api", "error", f"{u.path}: {type(e).__name__}: {e}")
         finally:
             polling = u.path == "/v1/live" and "since=" in u.query and self._status == 200     # an open live map asks every few seconds
-            if u.path in KNOWN_PATHS and not polling:                 # unknown paths (scanners) are not worth a row
+            if u.path in KNOWN_PATHS and not polling and not (self._quiet and self._status == 200):                 # unknown paths (scanners) are not worth a row
                 opslog.request(u.path, self._status, (time.time() - t0) * 1000, self._call, self._n, self._span)
 
     def log_message(self, fmt, *args):
@@ -664,4 +699,7 @@ if __name__ == "__main__":
     threading.Thread(target=live_refresher, daemon=True).start()
     threading.Thread(target=opslog.pruner, daemon=True).start()
     opslog.event("api", "info", f"started {VERSION}")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    sdwatch.notify("READY=1")
+    threading.Thread(target=watchdog, args=(f"http://{HOST}:{PORT}/v1/health",), daemon=True).start()
+    server.serve_forever()

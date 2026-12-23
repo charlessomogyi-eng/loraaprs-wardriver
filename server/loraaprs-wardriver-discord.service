@@ -9,6 +9,7 @@ Type=oneshot
 User=wardriver
 Group=wardriver
 EnvironmentFile=/etc/loraaprs-wardriver.env
+TimeoutStartSec=180
 ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/discord_post.py post
 # A failed post (Discord hiccup, API still starting) is retried every 15 minutes, up to 3 more times; after that it stays
 # "failed" and the 5-minute health check reports it.

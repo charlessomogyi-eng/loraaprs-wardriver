@@ -2,7 +2,8 @@
 """LoRa APRS Wardriver: health monitor.
 
   monitor.py check    every 5 minutes (systemd timer): checks the services, the
-                      packet flow, the disk and the public API; pings Healthchecks.io
+                      packet flow, the disk, the public API, the web pages and more
+                      (checks.py); pings Healthchecks.io
                       (HC_PING_URL) with success or failure. If this machine dies,
                       the pings stop and Healthchecks.io emails you.
   monitor.py report   4 times a day: emails a health report (SMTP_* settings).
@@ -41,7 +42,10 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
+import checks
+
 DB = os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db")
+OPS_DB = os.environ.get("OPS_DB", "/var/lib/loraaprs-wardriver/ops.db")
 USAGE_DB = os.environ.get("USAGE_DB", "/var/lib/loraaprs-wardriver/usage.db")
 SERVICES = ["loraaprs-wardriver-listener", "loraaprs-wardriver-api", "cloudflared"]
 STALE_MIN = 10
@@ -178,8 +182,14 @@ def gather():
         s["problems"].append(f"API on this machine answered {code}: {body.get('error', '')}".strip())
     elif s["api_local_ms"] > SLOW_API_MS:
         s["problems"].append(f"API is slow: the local health check took {s['api_local_ms']} ms")
+    else:
+        s["problems"] += checks.background_jobs(body) + checks.heard_speed("http://127.0.0.1:" + os.environ.get("API_PORT", "8787"), DB)
+    s["problems"] += checks.recent_errors(OPS_DB)
     url = os.environ.get("PUBLIC_HEALTH_URL")
     if url:
+        found, s["app_page_down"] = checks.pages()
+        s["problems"] += found + checks.certificates() + checks.clock()
+        s["problems"] += checks.jobs(["heal", "report"] + (["globe"] if os.environ.get("DISCORD_GLOBE_WEBHOOK") else []), service_state)
         t = time.monotonic()
         code, body = http_json(url)
         s["api_public"] = code
@@ -217,10 +227,10 @@ SUPPRESS_NOTIFICATIONS = 1 << 12                               # Discord message
 
 
 def app_down(s):
-    """True when the app is not working for its users: the API is not answering (here or through the public tunnel), a service it needs
+    """True when the app is not working for its users: its page does not load, the API is not answering (here or through the public tunnel), a service it needs
     is stopped, or no packets are arriving. Things like a nearly full disk or a Discord webhook problem are real, but they go to the
     infrastructure channel only."""
-    if s.get("api_local") != 200:
+    if s.get("api_local") != 200 or s.get("app_page_down"):
         return True
     if "api_public" in s and s["api_public"] != 200:
         return True
@@ -357,6 +367,7 @@ def discord_status(s):
     if status_hook and st.get("post_failures", 0) >= 3 and "app-health" not in " ".join(s["problems"]):
         s["problems"].append("the app-health Discord post keeps failing (sudo journalctl -u loraaprs-wardriver-check -n 30; the webhook may be gone)")
     save_state(st)
+    s["confirmed"] = st.get("bad_checks", 0) >= FAILS_TO_ANNOUNCE
 
 
 def text(s):
@@ -394,8 +405,10 @@ def ping_hc(s):
     url = os.environ.get("HC_PING_URL")
     if not url:
         return
+    # A lesser problem (a slow page, a map server that is not ours) has to be there twice before it raises an alarm; an outage does not.
+    bad = s["problems"] and (app_down(s) or s.get("confirmed", True))
     try:
-        urllib.request.urlopen(urllib.request.Request(url + ("/fail" if s["problems"] else ""), data=text(s).encode()[:9000]), timeout=10)
+        urllib.request.urlopen(urllib.request.Request(url + ("/fail" if bad else ""), data=text(s).encode()[:9000]), timeout=10)
     except OSError:
         pass
 

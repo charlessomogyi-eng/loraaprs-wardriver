@@ -8,5 +8,9 @@ User=wardriver
 Group=wardriver
 EnvironmentFile=/etc/loraaprs-wardriver.env
 StateDirectory=loraaprs-wardriver-globe
+TimeoutStartSec=180
 ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/globe.py post
+# Decoration: it gives way to the app when the machine is busy or short of memory.
 Nice=15
+CPUWeight=20
+OOMScoreAdjust=500

@@ -1,0 +1,10 @@
+[Unit]
+Description=LoRa APRS Wardriver: restart a service that is stuck
+
+[Service]
+Type=oneshot
+# Runs as root, because it restarts services.
+EnvironmentFile=/etc/loraaprs-wardriver.env
+StateDirectory=loraaprs-wardriver-heal
+TimeoutStartSec=300
+ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/heal.py

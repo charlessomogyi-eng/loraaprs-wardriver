@@ -1,0 +1,36 @@
+name: Live check
+# Opens the live site in a real browser every half hour, and a few minutes after each change to the pages (Cloudflare needs a minute or
+# two to publish them). When it fails, GitHub emails the owner and, with the secret DISCORD_ALERTS_WEBHOOK, Discord gets a message.
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  push:
+    branches: [main]
+    paths: ['site/**', 'test/live_check.py', '.github/workflows/watch.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: live-check
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the browser
+        run: pip install -q playwright==1.49.1 && python3 -m playwright install --with-deps chromium > /dev/null
+      - name: Wait for Cloudflare to publish
+        if: github.event_name == 'push'
+        run: sleep 180
+      - name: Look at the site
+        env: { DISCORD_ALERTS_WEBHOOK: '${{ secrets.DISCORD_ALERTS_WEBHOOK }}' }
+        run: |
+          set -o pipefail
+          python3 -u test/live_check.py 2>&1 | tee check.log
+      - name: Keep the last result on its own branch
+        if: always()
+        run: |
+          mkdir /tmp/log && (date -u; echo "${{ github.event_name }} run ${{ github.run_number }}"; cat check.log) > /tmp/log/live-check.log || true
+          cd /tmp/log && git init -q -b live-check-log && git add .
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Live check"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" live-check-log

@@ -22,6 +22,7 @@ import time
 from datetime import datetime, timezone
 
 import opslog
+import sdwatch
 import signals
 
 CONFIG = {
@@ -150,19 +151,8 @@ def store(db, pkt, now=None):
 
 
 # ---------------------------------------------------------------- APRS-IS
-def sd_notify(msg):
-    """Tell systemd we are alive (Type=notify with WatchdogSec). No-op outside systemd."""
-    addr = os.environ.get("NOTIFY_SOCKET")
-    if not addr:
-        return
-    if addr.startswith("@"):
-        addr = "\0" + addr[1:]
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
-            s.connect(addr)
-            s.sendall(msg.encode())
-    except OSError:
-        pass
+sd_notify = sdwatch.notify
+NO_PACKETS_S = 180          # worldwide there are several packets a second: this long with only keepalives means a bad server
 
 
 def log(msg):
@@ -188,10 +178,12 @@ def listen(cfg):
                 s.settimeout(90)   # servers send a keepalive comment about every 20 s
                 f = s.makefile("r", encoding="utf-8", errors="replace", newline="\n")
                 s.sendall(f"user {cfg['login']} pass -1 vers {VERSION} filter {cfg['filter']}\r\n".encode())
-                n, last_commit = 0, time.time()
+                n, last_commit, last_packet = 0, time.time(), time.time()
                 for line in f:
                     line = line.rstrip("\r\n")
                     sd_notify("WATCHDOG=1")   # anything from the server, keepalives included
+                    if time.time() - last_packet > NO_PACKETS_S and line.startswith("#"):
+                        raise OSError(f"connected, but no packets for {NO_PACKETS_S} s")      # reconnect: the name gives another server
                     if not line:
                         continue
                     if line.startswith("#"):
@@ -202,6 +194,7 @@ def listen(cfg):
                         continue
                     pkt = parse_tnc2(line)
                     if pkt:
+                        last_packet = time.time()
                         try:
                             store(db, pkt)
                         except sqlite3.Error as e:           # say what happened before the service stops and systemd restarts it
@@ -238,7 +231,7 @@ def listen(cfg):
         log(f"reconnecting in {backoff} s")
         opslog.event("listener", "info", f"reconnecting in {backoff} s")
         time.sleep(backoff)
-        backoff = min(backoff * 2, 300)
+        backoff = min(backoff * 2, 120)
 
 
 def stats(cfg):
