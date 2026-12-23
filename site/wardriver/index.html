@@ -59,6 +59,7 @@
         <a href="#need">What you need</a>
         <a href="#tracker">Tracker settings</a>
         <a href="#drive">First drive</a>
+        <a href="#screens">Around the app</a>
         <a href="#log">Reading the log</a>
         <a href="#compare">Compare two drives</a>
         <a href="#trouble">Troubleshooting</a>
@@ -86,6 +87,14 @@
         <li><b>Allow three things</b><span>Open Wardriver and allow <strong>Location</strong> (Precise), <strong>Nearby devices</strong> and <strong>Notifications</strong>.</span></li>
         <li><b>Connect</b><span>Open the <strong>Connect</strong> tab, type your tracker's callsign with SSID, tap <strong>Connect</strong> and pick your tracker. Close Wardriver in Chrome and any other app using the tracker first.</span></li>
       </ol>
+      <h3 style="margin-top:24px">Using it in the background</h3>
+      <ul class="plain">
+        <li><b>Once it is connected,</b> you can open maps or music, or turn the screen off. A Wardriver notification stays up while it records. Check it when you are parked, and the map catches up when you open the app.</li>
+        <li><b>Avoid swiping the app away</b> from the recent apps list during a drive. We have not tested that.</li>
+        <li><b>If the link drops,</b> the app keeps trying to reconnect by itself.</li>
+        <li><b>When you are done,</b> tap <b>Disconnect</b> on the Connect tab. That stops the recording and the notification.</li>
+        <li><b>To remove the app,</b> use Android's Settings, Apps, Wardriver (beta), Uninstall. Removing the icon from the home screen does not uninstall it. Uninstalling deletes the drives saved in the app, so export them first.</li>
+      </ul>
       <p class="sub" style="margin-top:14px">Drives saved in the browser stay in the browser. To move one, export it there, open it in the app (<b>History</b> tab, <b>Open file</b>), then tap <b>Save drive</b> at the top. When a newer beta is out, the app shows a notice; install it over the old one.</p>
       <p class="sub">The source code is on <a href="https://github.com/charlessomogyi-eng/loraaprs-wardriver">GitHub</a>. The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. Android is a trademark of Google LLC.</p>
     </section>
@@ -156,17 +165,67 @@
       <ol class="steps" style="margin-top:14px">
         <li><b>Get the tracker ready</b><span>Power it on and let it get its own GPS fix. Turn its Bluetooth on (BLE, KISS). On a T-Deck that is SET, then Bluetooth, and the status changes from OFF to Waiting. It is off again after every restart.</span></li>
         <li><b>Free up the Bluetooth</b><span>Close APRS Connect, APRSdroid or any other app that connects to the tracker. It talks to one app at a time.</span></li>
-        <li><b>Open the wardriver and start a clean drive</b><span>In Chrome on your phone, go to loraaprs.io/wardriver/app. On the Map tab tap NEW DRIVE (the + button on the right), or open the History tab and tap Start a new drive, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</span></li>
-        <li><b>Connect</b><span>Open the Connect tab. Type the tracker's callsign with SSID exactly as it beacons, tap Connect and pick the tracker in Chrome's list. Do not pair it in Android's Bluetooth settings first. The first time, Chrome asks for your location (choose Precise) and for "Nearby devices". Allow both. If the list stays empty, check Nearby devices for Chrome in Android's app settings.</span></li>
-        <li><b>Check three things before you roll</b><span>On the Connect tab, Bluetooth says "connected to" your tracker's name and its dot is green. GPS shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). Screen says "will stay on". Put the phone on a mount, ideally charging.</span></li>
+        <li><b>Open the wardriver and start a clean drive</b><span>Open the Android app, or in Chrome on your phone go to loraaprs.io/wardriver/app. On the Map tab tap NEW DRIVE (the + button on the right), or open the History tab and tap Start a new drive, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</span></li>
+        <li><b>Connect</b><span>Open the Connect tab. Type the tracker's callsign with SSID exactly as it beacons, tap Connect and pick the tracker in the list. Do not pair it in Android's Bluetooth settings first. The first time, your phone asks for your location (choose Precise) and for "Nearby devices". Allow both. If the list stays empty, check that Nearby devices is allowed for Chrome, or for Wardriver if you use the app, in Android's app settings.</span></li>
+        <li><b>Check three things before you roll</b><span>On the Connect tab, Bluetooth says "connected to" your tracker's name and its dot is green. GPS shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). Screen says "will stay on" in the browser, or "stays on while Wardriver is showing" in the app. Put the phone on a mount, ideally charging.</span></li>
         <li><b>Drive with the Map tab open</b><span>Each beacon colors a square: amber is waiting for an answer, green is heard, red is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</span></li>
-        <li><b>Leave the phone alone while you move</b><span>If Bluetooth drops, the phone beeps and the page retries by itself for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap Connect again. If it will not come back, check the Bluetooth switch on the tracker.</span></li>
+        <li><b>Leave the phone alone while you move</b><span>If Bluetooth drops, the phone beeps. The Android app keeps retrying by itself. The page in the browser retries for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap Connect again. If it will not come back, check the Bluetooth switch on the tracker.</span></li>
         <li><b>Stopping or walking away</b><span>On the Connect tab tap Disconnect, so the page does not keep chasing a link that is gone. The tracker keeps running on its own, and the page records nothing while you are away. Back in the car, tap Connect again. If the drive has been quiet for more than 10 minutes, the page asks whether to continue this drive (the same map keeps growing) or start a new one (this one is saved first).</span></li>
-        <li><b>Save and review your drive</b><span>Open the History tab. The This drive card shows your totals. Tap Export whole drive to save the drive as a file: Chrome says "File downloaded", and it is a plain text file with one line per beacon, with GPS and whether it was heard. To compare two antennas, see <a href="#compare">Compare two drives</a>. Start a new drive saves this one under Saved drives and begins a clear one. On a saved drive, View shows it on the map and plays it back, Export saves its file, and Delete removes it. Open file, at the bottom of the tab, shows an exported file on the map; tap Save drive at the top to keep it. Under Export whole drive, Spreadsheet (CSV) saves one row per beacon for a spreadsheet, and Map track (GPX) saves the route and a pin for each beacon for other mapping apps. Drives live only on this phone, so export the ones you want to keep.</span></li>
+        <li><b>Save and review your drive</b><span>Open the History tab. The This drive card shows your totals. Tap Export whole drive to save the drive as a file: it goes to your Download folder, and it is a plain text file with one line per beacon, with GPS and whether it was heard. To compare two antennas, see <a href="#compare">Compare two drives</a>. Start a new drive saves this one under Saved drives and begins a clear one. On a saved drive, View shows it on the map and plays it back, Export saves its file, and Delete removes it. Open file, at the bottom of the tab, shows an exported file on the map; tap Save drive at the top to keep it. Under Export whole drive, Spreadsheet (CSV) saves one row per beacon for a spreadsheet, and Map track (GPX) saves the route and a pin for each beacon for other mapping apps. Drives live only on this phone, so export the ones you want to keep.</span></li>
       </ol>
-      <p class="sub" style="margin-top:14px">These same steps are in the app: tap the <b>?</b> button at the top, or <b>Step-by-step instructions</b> on the Connect tab.</p>
+      <p class="sub" style="margin-top:14px">These same steps are in the app: tap the <b>HELP</b> button at the top, or <b>Step-by-step instructions</b> on the Connect tab.</p>
       <div class="callout" style="margin-top:18px"><b>Expect a few dots, not a flood.</b> An 80-character packet takes about 3 seconds on the air at SF12 on a shared channel, and the dots follow your tracker's beacon rate. Beacon sparingly and keep the path short, as the <a href="/getting-started/#habits">good habits</a> say.</div>
       <div class="callout"><b>Your route is public if an iGate hears you.</b> Beacons that reach an iGate show on aprs.fi. Adding <code>RFONLY</code> or <code>NOGATE</code> to the path keeps them off the internet, but then no iGate will pass them on either.</div>
+    </section>
+
+    <section id="screens" class="part">
+      <h2>Around the app</h2>
+      <p class="sub">The tabs are along the bottom. The website and the Android app have the same ones.</p>
+
+      <h3 style="margin-top:22px">Top of the screen</h3>
+      <ul class="plain">
+        <li><b>BT and GPS.</b> Green dots mean the tracker is connected and the phone has a position. The number is the GPS accuracy.</li>
+        <li><b>The four counters.</b> Beacons your tracker sent, how many were heard, how many were not, and packets from other stations your tracker heard.</li>
+        <li><b>HELP and !</b> HELP opens the short instructions. The ! button reports a bug and fills in the version and device details.</li>
+        <li><b>A strip that says "Not recording".</b> The tracker is disconnected. When you are parked, tap the strip to reconnect.</li>
+      </ul>
+
+      <h3 style="margin-top:22px">Map</h3>
+      <ul class="plain">
+        <li><b>Buttons on the right, from the top:</b> center on me and follow, New drive, map style (Dark, Streets or Satellite), and the color key.</li>
+        <li><b>Follow me.</b> This button appears after you move the map by hand, because the map then stops following you. Tap it to go back to your position. While you are driving the map also goes back by itself after about 8 seconds without a touch.</li>
+        <li><b>Tap a beacon</b> to see when it was sent, who heard it and how far away they are. Dashed lines run to those stations. <b>Tap a square</b> to see how many beacons were sent there and how many were heard. A station with no known position gets no line or distance.</li>
+      </ul>
+
+      <h3 style="margin-top:22px">Log</h3>
+      <ul class="plain">
+        <li>The latest 300 packets, newest first, with filters for your own beacons, repeats, other stations and anything that could not be read.</li>
+      </ul>
+
+      <h3 style="margin-top:22px">History</h3>
+      <ul class="plain">
+        <li><b>This drive and Saved drives.</b> Totals, distance, time, and notes. View shows a saved drive on the map, and <b>Play</b> replays it.</li>
+        <li><b>Re-score.</b> If you drove with the wrong callsign typed in, tap <b>Wrong callsign? Re-score this drive</b> and enter the right one. Nothing is deleted. iGate results can be asked for again for 7 days after the drive.</li>
+        <li><b>Files.</b> Export whole drive is the full file this app can open again. CSV is for spreadsheets and GPX is for other mapping apps. They go to your phone's Download folder.</li>
+        <li><b>Compare two drives.</b> See <a href="#compare">below</a>.</li>
+      </ul>
+
+      <h3 style="margin-top:22px">Stats</h3>
+      <ul class="plain">
+        <li><b>Leaderboards.</b> One for people who use this app and one for all LoRa APRS stations. Explorer counts map squares where you were heard, Longest direct hit is the farthest iGate that heard you directly at least twice, and iGates reached counts the different iGates that heard you. You are ranked once an iGate has heard you in at least 2 squares. Beacons that no iGate reports do not count here, because the server never sees them.</li>
+        <li><b>Network traffic.</b> LoRa APRS activity worldwide over 1, 6 or 24 hours, as seen on APRS-IS.</li>
+        <li><b>More maps.</b> The <a href="/wardriver/coverage/">community coverage map</a> shows where stations have been heard. The <a href="/live/">live map</a> shows who is on the air now.</li>
+      </ul>
+
+      <h3 style="margin-top:22px">Settings</h3>
+      <ul class="plain">
+        <li><b>Answer window.</b> How long to wait for a digipeater's repeat before a beacon counts as not heard.</li>
+        <li><b>Max GPS error.</b> Beacons with a worse GPS fix are logged but left off the map.</li>
+        <li><b>Sounds.</b> Tracker lost only, tracker lost and heard, or silent. "Heard" plays two rising notes, so you do not have to look at the phone.</li>
+        <li><b>Distance.</b> Miles or kilometers.</li>
+        <li><b>Colors.</b> Green and red, or blue and orange if red and green are hard to tell apart.</li>
+        <li><b>Delete all drives on this phone.</b> Removes every drive for good. Export the ones you want first.</li>
+      </ul>
     </section>
 
     <section id="log" class="part">
@@ -175,7 +234,7 @@
       <div class="legend">
         <span><i style="background:var(--good)"></i>Heard and repeated</span>
         <span><i style="background:#d9534f"></i>Not heard</span>
-        <span><i style="background:#5b9bd5"></i>Beacon sent, waiting</span>
+        <span><i style="background:#e08c1a"></i>Beacon sent, waiting</span>
       </div>
       <p class="sub" style="margin-top:14px">A red dot means nobody repeated the beacon in a way your tracker could hear, and no iGate reported it. It does not prove nobody received it.</p>
       <p class="sub">Want to see where LoRa APRS stations have been heard by anyone, not only on your drives? Try the <a href="/wardriver/coverage/">community coverage map (beta)</a>. It is built from what APRS-IS shows, so it has a square only where an iGate reported a station.</p>

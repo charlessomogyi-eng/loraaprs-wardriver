@@ -55,7 +55,7 @@ Set `message` to an empty string to clear it. Pages already open pick it up with
 - Turn **APRS-IS off on the tracker** while wardriving, or its own uploads will look like RF coverage.
 - Close any other app holding the tracker's Bluetooth connection (only one at a time).
 
-The phone screen must stay on: the page holds a Wake Lock, but browsers pause pages when the screen turns off.
+In the browser the phone screen must stay on: the page holds a Wake Lock, but browsers pause pages when the screen turns off. The Android app does not have this limit.
 
 ## Credits
 
