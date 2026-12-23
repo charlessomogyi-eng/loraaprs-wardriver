@@ -83,7 +83,9 @@
 
   .viewing { display:none; background:#1d2a36; color:#cfe3f5; font-size:13px; padding:7px 12px; gap:8px; align-items:center; border-bottom:1px solid #2c4256; }
   .viewing.on { display:flex; }
-  .viewing button { margin-left:auto; background:#2c4256; border:0; border-radius:8px; padding:5px 10px; }
+  .viewing span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .viewing button { flex:none; background:#2c4256; border:0; border-radius:8px; padding:5px 10px; }
+  #bKeep { background:var(--amber); color:#131211; font-weight:600; }
 
   /* panes */
   main { flex:1; position:relative; min-height:0; }
@@ -228,7 +230,7 @@
     <div class="ctr"><b id="cRx">0</b><span>Others</span></div>
   </div>
 </div>
-<div class="viewing" id="viewing"><span id="viewingTxt">Viewing a saved drive</span><button id="backLive">Back to live</button></div>
+<div class="viewing" id="viewing"><span id="viewingTxt">Viewing a saved drive</span><button id="bKeep" hidden>Save drive</button><button id="backLive">Back to live</button></div>
 
 <main>
   <!-- MAP -->
@@ -304,7 +306,7 @@
     </div>
     <h2>Open a file</h2>
     <div class="card">
-      <p class="note" style="margin-top:0">Open an exported drive (.ndjson, or an older .json export) to see it on the map and play it back.</p>
+      <p class="note" style="margin-top:0">Open an exported drive (.ndjson, or an older .json export) to see it on the map and play it back. Tap <b>Save drive</b> at the top to keep it under Saved drives, for example to compare it.</p>
       <input type="file" id="fileIn" accept=".ndjson,.json,.txt,application/json" style="display:none">
       <div class="btnrow"><button class="btn sec" id="bOpen">Open file…</button><button class="btn sec" id="bOpenDemo">See a demo drive</button></div>
     </div>
@@ -916,7 +918,7 @@ if (typeof module !== 'undefined') module.exports = { matchHearings, kmBetween, 
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22i';
+const APP_VERSION = 'beta 2026-12-22j';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1411,6 +1413,7 @@ $('fileIn').onchange = async () => {
     const s = fromNdjson(await f.text());
     if (!s.events.length) throw new Error('no events in the file');
     openView(s, f.name);
+    $('bKeep').hidden = drives.some(d => d.id === s.id) || s.id === session.id;
   } catch (e) { toast('Could not open that file: ' + e.message); }
   $('fileIn').value = '';
 };
@@ -1418,7 +1421,7 @@ $('fileIn').onchange = async () => {
 // ---------- viewing and playback ----------
 let playTimer = null;
 function openView(s, label) {
-  view = { session: s, label, cutoff: null };
+  view = { session: s, label, cutoff: null }; $('bKeep').hidden = true;
   $('viewing').classList.add('on'); $('viewingTxt').textContent = 'Viewing: ' + label;
   $('play').classList.add('on'); $('bPlay').textContent = 'Play'; $('playTxt').textContent = `${s.events.length} / ${s.events.length}`;
   setFollow(false, 'viewing a saved drive');
@@ -1430,6 +1433,15 @@ function closeView() {
   render();
 }
 $('backLive').onclick = closeView;
+// An opened file is only shown, not kept. Save drive puts it under Saved drives, so it can be compared or played again.
+$('bKeep').onclick = () => {
+  const s = view && view.session; if (!s) return;
+  if (!s.id || drives.some(d => d.id === s.id)) s.id = newId();
+  if (!s.started) s.started = s.events[0].t ? new Date(s.events[0].t).toISOString() : new Date().toISOString();
+  drives.push(s); drives.sort((a, b) => String(a.started).localeCompare(String(b.started)));
+  if (!store.set(HIST_KEY, drives)) { drives = drives.filter(d => d !== s); toast('No room to save this drive. In History, export and delete an old drive, then try again.'); return; }
+  closeView(); renderHistory(); showPane('Hist'); toast('Saved. It is under Saved drives.');
+};
 // A made-up sample drive (no tracker needed). It opens in the same viewer as a saved drive, so Play works too.
 function showDemo() {
   showHowto(false); hideStartCard();
