@@ -17,7 +17,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
       # The signing key is one repository secret, SIGNING_KEY, written as password:key-file-in-base64. Every published build must be
-      # signed with the same key, or phones refuse the update. Without the secret (in a fork, say) the app is only compiled.
+      # signed with the same key, or phones refuse the update. Without the secret (in a fork, say) the app is only compiled, not published.
       - name: Build
         id: build
         env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
