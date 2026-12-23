@@ -113,6 +113,10 @@ an iGate heard on RF are counted, and fixed stations are left out. `grid` limits
 
 ## Coverage map
 
+On the map and the leaderboard, a direct hit by an iGate with the sender's own callsign (any SSID) counts only within
+10 km of the position that iGate reports, so an iGate carried in the car cannot paint the map. The app's own drive view
+is not affected. A car iGate still counts near that position, and one that reports its live position is not caught.
+
 `GET /v1/live` returns every station heard with a position in the last 24 hours, for the live map at loraaprs.io/live/. Each answer has a `next`
 number; `GET /v1/live?since=<next>` returns only the stations heard after it. The list is kept in memory and built from the packets at start.
 

@@ -43,7 +43,7 @@ import opslog
 import rollup
 import sdwatch
 import signals
-from rollup import AIRBORNE_FT, MAX_AIR_REACH_KM, MAX_REACH_KM, km_between, tile16, used_hops
+from rollup import AIRBORNE_FT, MAX_AIR_REACH_KM, MAX_REACH_KM, km_between, skip_own_igate, tile16, used_hops
 
 DB = os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db")
 USAGE_DB = os.environ.get("USAGE_DB", "/var/lib/loraaprs-wardriver/usage.db")
@@ -406,9 +406,10 @@ def compute_board(days):
     with contextlib.closing(rollup.connect(readonly=True)) as c:
         pos = {r[0]: (r[1], r[2]) for r in c.execute("SELECT src, lat, lon FROM stations WHERE lat IS NOT NULL")}
         alts = {r[0]: r[1] for r in c.execute("SELECT src, alt FROM stations WHERE alt > ?", (AIRBORNE_FT,))}
+        skip_own_igate(c)
         cur, rows = None, []
         for src, *r in c.execute(
-                "SELECT src, ig, x, y, SUM(direct), lat, lon FROM hits WHERE day >= ? AND last > ? AND src IN ("
+                "SELECT src, ig, x, y, SUM(direct), lat, lon FROM hits WHERE day >= ? AND last > ? AND NOT own_far(src, ig, direct, lat, lon) AND src IN ("
                 "SELECT src FROM hits WHERE day >= ? AND last > ? GROUP BY src HAVING MAX(lat)-MIN(lat) > 0.004 OR MAX(lon)-MIN(lon) > 0.005) "
                 "GROUP BY src, ig, x, y ORDER BY src", (day0, start, day0, start)):
             if src != cur:
@@ -464,10 +465,11 @@ def compute_coverage(days):
     rollup.catch_up(DB, pause=0.02)
     now = datetime.now(timezone.utc)
     t0 = time.time()
-    where = "day >= ? AND last > ? AND src NOT IN (SELECT src FROM stations WHERE alt > ?)"
+    where = "day >= ? AND last > ? AND src NOT IN (SELECT src FROM stations WHERE alt > ?) AND NOT own_far(src, ig, direct, lat, lon)"
     args = ((now - timedelta(days=days)).strftime("%Y-%m-%d"), int((now - timedelta(days=days)).timestamp()), AIRBORNE_FT)
     flat = array("q")
     with contextlib.closing(rollup.connect(readonly=True)) as c:
+        skip_own_igate(c)
         for r in c.execute(f"SELECT x, y, COUNT(DISTINCT src), COUNT(DISTINCT ig), SUM(direct), MAX(last) FROM hits WHERE {where} "
                            "GROUP BY y, x ORDER BY y, x", args):
             flat.extend(r)

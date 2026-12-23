@@ -24,6 +24,7 @@ CHUNK = 20000
 AIRBORNE_FT = 16000                 # a station that ever reports more than this altitude is a balloon or aircraft, not a drive
 MAX_REACH_KM = 200                  # a longer "direct" hit is ignored as a likely error
 MAX_AIR_REACH_KM = 900              # balloons see much farther: about 480 km to the horizon from 44,000 ft
+OWN_IGATE_KM = 10                   # farther than this, a direct hit by an iGate with the sender's own callsign is not counted
 ALT_RE = re.compile(r"/A=(-?\d{6})")      # altitude in feet, as in /A=044446
 
 SCHEMA = """
@@ -55,6 +56,25 @@ def km_between(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
     return 12742 * math.asin(math.sqrt(a))
+
+
+def skip_own_igate(c):
+    """Add own_far(src, ig, direct, lat, lon) to this connection, for queries on hits.
+
+    An iGate carried along with the tracker would hear every beacon and paint the map green. So a direct hit by an iGate
+    with the sender's own callsign counts only near the position that iGate reports (a LoRa iGate usually reports the
+    fixed one from its settings, wherever it is). Digipeated packets and other people's iGates are not affected."""
+    pos = {}
+
+    def own_far(src, ig, direct, lat, lon):
+        if not direct or src.split("-")[0] != ig.split("-")[0]:
+            return 0
+        if ig not in pos:
+            pos[ig] = c.execute("SELECT lat, lon FROM stations WHERE src=?", (ig,)).fetchone()
+        g = pos[ig]
+        return int(bool(g) and g[0] is not None and km_between(lat, lon, g[0], g[1]) > OWN_IGATE_KM)
+
+    c.create_function("own_far", 5, own_far)
 
 
 def used_hops(path):
