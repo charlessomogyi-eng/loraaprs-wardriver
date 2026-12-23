@@ -1,0 +1,12 @@
+[Unit]
+Description=LoRa APRS Wardriver: redraw the globe in Discord
+After=loraaprs-wardriver-api.service
+
+[Service]
+Type=oneshot
+User=wardriver
+Group=wardriver
+EnvironmentFile=/etc/loraaprs-wardriver.env
+StateDirectory=loraaprs-wardriver-globe
+ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/globe.py post
+Nice=15
