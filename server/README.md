@@ -194,6 +194,23 @@ sudo systemctl enable --now loraaprs-wardriver-globe.timer
 
 Test: `python3 server/test_globe.py`.
 
+## Database copies for the server backup
+
+A disk backup of a running server can catch a database halfway through a write. `backup.py` uses SQLite's backup call to
+put a clean, checked copy of each database in `/var/lib/loraaprs-wardriver/backup/` once a day at 05:40 UTC. Set the
+disk backup to run after that (in Linode: the server's Backups tab, the 06:00 to 08:00 UTC window).
+
+```
+sudo cp /opt/loraaprs-wardriver/server/loraaprs-wardriver-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now loraaprs-wardriver-backup.timer
+sudo systemctl start loraaprs-wardriver-backup.service
+sudo journalctl -u loraaprs-wardriver-backup -n 10 --no-pager
+```
+
+To restore: stop the listener and API, copy the file from `backup/` over the live one, delete the live file's `-wal` and
+`-shm` files, and start the services again.
+
 ## Watchdogs
 
 Four layers, so that one of them failing does not hide a problem:

@@ -1,0 +1,14 @@
+[Unit]
+Description=LoRa APRS Wardriver: clean copies of the databases for the server backup
+
+[Service]
+Type=oneshot
+User=wardriver
+Group=wardriver
+EnvironmentFile=/etc/loraaprs-wardriver.env
+TimeoutStartSec=600
+ExecStart=/usr/bin/python3 /opt/loraaprs-wardriver/server/backup.py
+Nice=15
+CPUWeight=20
+IOSchedulingClass=idle
+OOMScoreAdjust=500
