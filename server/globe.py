@@ -5,7 +5,7 @@
   globe.py post     draws it and puts it in the Discord channel: one message, then edited in place, so nobody is notified
 
 Settings come from /etc/loraaprs-wardriver.env:
-  DISCORD_GLOBE_WEBHOOK  the webhook URL of the channel (required for post)
+  DISCORD_GLOBE_WEBHOOK  the webhook URL of the channel, or several with commas between them (required for post)
 The webhook URL is a secret: it lives only in that file, never in this repository.
 Needs python3-pil and python3-cairo. The land outlines in globe_land.json are from Natural Earth (public domain).
 """
@@ -122,19 +122,21 @@ def post(hook, gif, state):
     payload = {"content": "Live, zoomable map: <https://loraaprs.io/live/>", "attachments": [], "allowed_mentions": {"parse": []}}
     webhook_id = hook.rstrip("/").split("/")[-2]
     try:
-        old_hook, message = open(state).read().split()
-    except (OSError, ValueError):
-        old_hook = message = None
-    if old_hook == webhook_id:
+        with open(state) as f:                                                   # one line per channel: webhook id, message id
+            known = dict(line.split() for line in f if len(line.split()) == 2)
+    except OSError:
+        known = {}
+    if webhook_id in known:
         try:
-            call("PATCH", f"{hook}/messages/{message}", payload, gif)
+            call("PATCH", f"{hook}/messages/{known[webhook_id]}", payload, gif)
             return "edited"
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 raise
-    new = call("POST", hook + "?wait=true", dict(payload, flags=4096), gif)     # 4096: a silent message
-    with open(state, "w") as f:
-        f.write(f"{webhook_id} {new['id']}\n")
+    known[webhook_id] = call("POST", hook + "?wait=true", dict(payload, flags=4096), gif)["id"]     # 4096: a silent message
+    with open(state + ".tmp", "w") as f:
+        f.writelines(f"{k} {v}\n" for k, v in known.items())
+    os.replace(state + ".tmp", state)
     return "posted"
 
 
@@ -144,8 +146,8 @@ def main():
     ap.add_argument("--out", default="globe.gif")
     ap.add_argument("--url", default="http://127.0.0.1:8787/v1/live")
     a = ap.parse_args()
-    hook = os.environ.get("DISCORD_GLOBE_WEBHOOK", "").strip()
-    if a.mode == "post" and not hook:
+    hooks = [h.strip() for h in os.environ.get("DISCORD_GLOBE_WEBHOOK", "").split(",") if h.strip()]
+    if a.mode == "post" and not hooks:
         sys.exit("DISCORD_GLOBE_WEBHOOK is not set")
     st = fetch_stations(a.url)
     out = a.out if a.mode == "gif" else os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "globe.gif")
@@ -155,7 +157,14 @@ def main():
         return
     with open(out, "rb") as f:
         gif = f.read()
-    print(post(hook, gif, os.path.join(os.path.dirname(out), "message")))
+    failed = 0
+    for i, hook in enumerate(hooks, 1):              # one channel's trouble must not keep the globe from the others
+        try:
+            print(f"channel {i}:", post(hook, gif, os.path.join(os.path.dirname(out), "message")), flush=True)
+        except (OSError, ValueError, KeyError, IndexError) as e:
+            failed += 1
+            print(f"channel {i}: failed,", f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__, flush=True)
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

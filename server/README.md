@@ -182,7 +182,7 @@ Test: `python3 server/test_discord.py`.
 
 `globe.py` draws a turning globe of the stations heard in the last 24 hours and keeps it in one Discord message, redrawn every
 15 minutes. The first post is silent and later updates are edits, so nobody is notified. Put the channel's webhook in
-`/etc/loraaprs-wardriver.env` as `DISCORD_GLOBE_WEBHOOK=...`, then:
+`/etc/loraaprs-wardriver.env` as `DISCORD_GLOBE_WEBHOOK=...` (for several channels, put commas between the URLs), then:
 
 ```
 sudo apt install -y python3-pil python3-cairo

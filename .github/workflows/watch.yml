@@ -18,7 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install the browser
-        run: pip install -q playwright==1.49.1 && python3 -m playwright install --with-deps chromium > /dev/null
+        run: |
+          python3 -m venv /tmp/v > check.log 2>&1 && /tmp/v/bin/pip install -q playwright >> check.log 2>&1
+          /tmp/v/bin/playwright install --with-deps chromium >> check.log 2>&1
       - name: Wait for Cloudflare to publish
         if: github.event_name == 'push'
         run: sleep 180
@@ -26,7 +28,7 @@ jobs:
         env: { DISCORD_ALERTS_WEBHOOK: '${{ secrets.DISCORD_ALERTS_WEBHOOK }}' }
         run: |
           set -o pipefail
-          python3 -u test/live_check.py 2>&1 | tee check.log
+          /tmp/v/bin/python -u test/live_check.py 2>&1 | tee check.log
       - name: Keep the last result on its own branch
         if: always()
         run: |

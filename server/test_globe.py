@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory() as d:
     assert SEEN[-1][0] == "POST" and b'"flags": 4096' in SEEN[-1][2]
     assert globe.post(hook, data, state) == "edited"
     assert SEEN[-1][:2] == ("PATCH", "/api/webhooks/1/tok/messages/111") and b"flags" not in SEEN[-1][2].split(b"filename=")[0]
+    other = base + "/api/webhooks/2/tok"                      # a second channel gets a message of its own, the first keeps its one
+    assert globe.post(other, data, state) == "posted" and globe.post(other, data, state) == "edited" and globe.post(hook, data, state) == "edited"
     GONE[0] = True
     assert globe.post(hook, data, state) == "posted"
 srv.shutdown()
