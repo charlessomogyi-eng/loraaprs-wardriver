@@ -36,8 +36,9 @@ assert heal.decide(st, found, now + 240) == []                               # a
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
-        code = 500 if self.path == "/bad" else 200
-        self.send_response(code); self.end_headers(); self.wfile.write(b"hello Wardriver")
+        code = 500 if self.path == "/bad" else 404 if self.path.endswith("/gone.js") else 200
+        page = b'<script src="./assets/a.js"></script><link href="./assets/gone.js">' if self.path == "/planner/" else b"hello Wardriver"
+        self.send_response(code); self.end_headers(); self.wfile.write(page)
 
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -45,6 +46,8 @@ base = f"http://127.0.0.1:{srv.server_address[1]}"
 assert checks.pages([("a", base + "/", "wardriver", True)]) == ([], False)
 p, down = checks.pages([("a", base + "/bad", "x", False), ("b", base + "/", "other", True)])
 assert p == ["a: HTTP 500", "b: answered, but the page is not the right one"] and down
+assert checks.planner_files(base + "/planner/") == ["RF planner program file gone.js: HTTP 404"]
+assert checks.planner_files(base + "/") == ["RF planner: the page names no program files"]
 assert checks.background_jobs({"refresh_age_s": {"live": 5, "stats": 4000}}) == ["stats data has not been refreshed for 66 minutes"]
 assert checks.background_jobs({}) == []                                      # an API from before this version
 assert checks.jobs(["x"], lambda u: "failed") and not checks.jobs(["x"], lambda u: "active" if u.endswith("timer") else "inactive")

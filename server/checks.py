@@ -6,6 +6,7 @@ cannot run says nothing or says so in its line. No secret goes into a line, beca
 import contextlib
 import json
 import os
+import re
 import socket
 import sqlite3
 import ssl
@@ -25,7 +26,9 @@ PAGES = [
     ("Coverage map page", SITE + "/wardriver/coverage/", "coverage map", False),
     ("Live map page", SITE + "/live/", "live map", False),
     ("Home page", SITE + "/", "LoRa APRS", False),
-    ("RF planner page", SITE + "/rfplanner/", "RF", False),
+    ("RF planner page", SITE + "/rfplanner/", "RF Planner", False),
+    ("RF planner terrain (AWS, not ours)", "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N39/N39W105.hgt.gz", None, False),
+    ("RF planner place search (OpenStreetMap, not ours)", "https://nominatim.openstreetmap.org/status", "OK", False),
     ("Android download", "https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/download/android-beta/wardriver.apk", None, False),
     ("Map drawing library (jsDelivr, not ours)", "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js", None, False),
     ("Map background (OpenFreeMap, not ours)", "https://tiles.openfreemap.org/styles/dark", '"layers"', False),
@@ -72,6 +75,24 @@ def pages(items=PAGES):
             elif took > SLOW_PAGE_S:
                 out.append(f"{name} is slow: {took:.1f} s")
     return out, down
+
+
+def planner_files(base=SITE + "/rfplanner/"):
+    """The planner's page can answer while the program files it names do not (a half-finished publish). Fetch each one it names."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base, headers=UA), timeout=12) as r:
+            html = r.read().decode("utf-8", "replace")
+    except OSError:
+        return []                               # pages() already reports a page that does not answer
+    files = sorted(set(re.findall(r'(?:src|href)="\./(assets/[^"]+)"', html)))
+    if not files:
+        return ["RF planner: the page names no program files"]
+    out = []
+    for f in files:
+        problem, _ = fetch_page(base + f, None)
+        if problem:
+            out.append(f"RF planner program file {f.split('/')[-1]}: {problem}")
+    return out
 
 
 def background_jobs(health):

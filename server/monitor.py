@@ -188,7 +188,7 @@ def gather():
     url = os.environ.get("PUBLIC_HEALTH_URL")
     if url:
         found, s["app_page_down"] = checks.pages()
-        s["problems"] += found + checks.certificates() + checks.clock()
+        s["problems"] += found + checks.planner_files() + checks.certificates() + checks.clock()
         s["problems"] += checks.jobs(["heal", "report", "backup"] + (["globe"] if os.environ.get("DISCORD_GLOBE_WEBHOOK") else []), service_state)
         t = time.monotonic()
         code, body = http_json(url)
