@@ -49,10 +49,12 @@
       <h1>Drive. Beacon. See what heard you.</h1>
       <p class="lead">Connect your phone to a LoRa APRS tracker, drive around, and the wardriver logs each beacon with your GPS position and whether a digipeater repeated it.</p>
       <div class="btns">
-        <a class="btn primary" href="/wardriver/app/">Open the wardriver</a>
+        <a class="btn primary" href="#android" style="display:inline-flex;align-items:center;gap:9px"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="currentColor" style="flex:none"><path d="M17.6 9.5l1.7-3-.9-.5-1.7 3a11 11 0 0 0-9.4 0L5.600 6l-.9.500 1.700 3A10 10 0 0 0 1 18h22a10 10 0 0 0-5.400-8.500zM7 15.300a1.200 1.200 0 1 1 0-2.400 1.200 1.200 0 0 1 0 2.400zm10 0a1.200 1.200 0 1 1 0-2.400 1.200 1.200 0 0 1 0 2.400z"/></svg>Get the Android app (beta)</a>
+        <a class="btn ghost" href="/wardriver/app/">Open in the browser</a>
         <a class="btn ghost" href="/getting-started/">New to LoRa APRS?</a>
       </div>
       <div class="chips" style="margin-top:22px">
+        <a href="#android">Android app</a>
         <a href="#does">What it does</a>
         <a href="#need">What you need</a>
         <a href="#tracker">Tracker settings</a>
@@ -65,8 +67,27 @@
     </div>
 
     <div class="banner">
-      <p><b>Beta.</b> This is a test release. On our bench it connected to a T-Deck Plus over Bluetooth, logged its beacons, and turned green when a nearby digipeater repeated one. It has not been on a real drive yet. Want coverage prediction now? The <a href="/rfplanner/">RF planner</a> is live. Found a bug? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report it</a>.</p>
+      <p><b>Beta.</b> This is a test release. So far it has been driven with one tracker (a T-Deck Plus) and one Android phone. Want coverage prediction too? The <a href="/rfplanner/">RF planner</a> is live. Found a bug? <a href="mailto:wardriver@loraaprs.io?subject=Wardriver%20feedback&amp;body=What%20I%20was%20doing%3A%0A%0AWhat%20happened%3A%0A%0AApp%20version%3A%20%0ABrowser%20and%20device%3A%20">Report it</a>.</p>
     </div>
+
+    <section id="android" class="part">
+      <div style="display:flex;align-items:center;gap:14px"><img src="/wardriver/app/icon-192.png" alt="" width="64" height="64" style="border-radius:14px"><h2 style="margin:0">Wardriver for Android (beta)</h2></div>
+      <p>The app shows the same screens as the website and works with the same trackers. The website still works and needs no install. The difference is the Bluetooth link: the app is built to keep it, and keep recording, with the screen off or another app on top. In testing on one phone it did that for a 20 minute drive, mostly with the screen off.</p>
+      <div class="btns" style="margin:18px 0 8px">
+        <a class="btn primary" href="https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/download/android-beta/wardriver.apk" style="display:inline-flex;align-items:center;gap:9px"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="currentColor" style="flex:none"><path d="M17.6 9.5l1.7-3-.9-.5-1.7 3a11 11 0 0 0-9.4 0L5.600 6l-.9.500 1.700 3A10 10 0 0 0 1 18h22a10 10 0 0 0-5.400-8.500zM7 15.300a1.200 1.200 0 1 1 0-2.400 1.200 1.200 0 0 1 0 2.400zm10 0a1.200 1.200 0 1 1 0-2.400 1.200 1.200 0 0 1 0 2.400z"/></svg>Download APK</a>
+        <a class="btn ghost" href="https://discord.gg/VEKyqNhhMf" target="_blank" rel="noopener">App Discord</a>
+      </div>
+      <p class="sub" id="apkInfo">Android 8 or newer. Not in the Play Store.</p>
+      <ol class="steps" style="margin-top:14px">
+        <li><b>Download</b><span>On your Android phone, tap <strong>Download APK</strong>. If the browser says the file might be harmful, tap <strong>Download anyway</strong>. That is its standard warning for an app from outside the Play Store.</span></li>
+        <li><b>Open the file</b><span>Tap <strong>Open</strong> on the download notice, or find wardriver.apk in your Downloads.</span></li>
+        <li><b>Allow the install</b><span>If Android asks, allow your browser to install unknown apps, go back, and tap <strong>Install</strong>. If Play Protect offers to scan it, let it. If it says <strong>App not installed</strong>, open the file again.</span></li>
+        <li><b>Allow three things</b><span>Open Wardriver and allow <strong>Location</strong> (Precise), <strong>Nearby devices</strong> and <strong>Notifications</strong>.</span></li>
+        <li><b>Connect</b><span>Open the <strong>Connect</strong> tab, type your tracker's callsign with SSID, tap <strong>Connect</strong> and pick your tracker. Close Wardriver in Chrome and any other app using the tracker first.</span></li>
+      </ol>
+      <p class="sub" style="margin-top:14px">Drives saved in the browser stay in the browser. To move one, export it there, then use <b>Open file</b> on the app's History tab. When a newer beta is out, the app shows a notice; install it over the old one.</p>
+      <p class="sub">The source code is on <a href="https://github.com/charlessomogyi-eng/loraaprs-wardriver">GitHub</a>. The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. Android is a trademark of Google LLC.</p>
+    </section>
 
     <section id="does" class="part">
       <h2>What it does, and what it does not</h2>
@@ -84,7 +105,7 @@
       <ul class="links" style="margin-top:14px">
         <li><b>An amateur radio license.</b><span>Your callsign goes out in every beacon.</span></li>
         <li><b>A tracker with GPS.</b><span>Built for a LILYGO T-Deck Plus (433 MHz) running the F4MLV tracker firmware, a fork of the CA2RXU project. That is what we test with: it works as a plain tracker, and a nearby iGate hears it. A LILYGO T3 on the CA2RXU tracker firmware, set to Bluetooth LE and KISS, also connects. Other trackers with Bluetooth LE may work if they speak KISS or plain text packets, but that is untested. Meshtastic and MeshCore radios can show up in Chrome's list, but they are not LoRa APRS trackers and will not work here. Parts are on the <a href="/shop/">shopping list</a>.</span></li>
-        <li><b>An Android phone with Chrome.</b><span>The wardriver uses Web Bluetooth, which Chrome on Android supports. iPhones do not support it in the browser. A native app is on the roadmap.</span></li>
+        <li><b>An Android phone with Chrome.</b><span>The wardriver uses Web Bluetooth, which Chrome on Android supports. iPhones do not support it in the browser. There is also an <a href="#android">Android app (beta)</a>.</span></li>
         <li><b>A digipeater or other repeater in range.</b><span>Green dots need a station that repeats your beacon. An iGate within range works too, while your phone has a data connection. With neither, every dot will be red. See who is on the air near you on <a href="https://aprs.fi">aprs.fi</a>: its developer says almost all LoRa devices use a destination callsign starting with APL, so a filter on that finds most of them.</span></li>
       </ul>
       <p style="margin-top:14px">New to the radio side? Start with <a href="/getting-started/#basics">the basics</a> and <a href="/getting-started/#home">building a home station</a>.</p>
@@ -169,7 +190,7 @@
           <tr><td>The tracker shows under an old name, or is missing</td><td>If you ever paired it in Android's Bluetooth settings, Android can keep the old name. Open that device in Android's Bluetooth settings and tap <b>Forget</b>. The wardriver does not need that pairing, because it connects from Chrome.</td></tr>
           <tr><td>It connects but nothing is logged</td><td>Look at the <b>Tracker data</b> line on the Connect tab. "None yet" is normal until the tracker sends or hears a packet. "Data is arriving but no APRS packets can be read" means the device is probably not a LoRa APRS tracker. The tracker also has to beacon by itself: check it has a GPS fix and that its beacon profile is not Runner.</td></tr>
           <tr><td>Every dot is red</td><td>Nobody repeated you, or no repeater is in range. Check the path is <code>WIDE1-1,WIDE2-1</code> and look for repeaters near you.</td></tr>
-          <tr><td>Logging stopped while driving</td><td>The screen locked. Keep it on and keep the page in front.</td></tr>
+          <tr><td>Logging stopped while driving</td><td>In the browser, the screen locked or the page was put aside. Keep it on and in front, or use the <a href="#android">Android app</a>.</td></tr>
           <tr><td>Bluetooth is off after a restart</td><td>Expected on the T-Deck. Flip the switch on the tracker's screen again each time you power it on.</td></tr>
           <tr><td>The link drops after a few idle minutes</td><td>The tracker may be putting Bluetooth to sleep. Flip the switch off and on again.</td></tr>
         </tbody>
@@ -181,7 +202,7 @@
     <section id="next" class="part">
       <h2>What is next</h2>
       <ul class="plain">
-        <li>A native Android app that keeps logging with the screen off, and one for iPhone.</li>
+        <li>An iPhone app.</li>
         <li>Drawing your drives on top of the <a href="/rfplanner/">RF planner</a>'s predicted coverage, to compare it against what you measured.</li>
       </ul>
       <div class="btns" style="margin:20px 0 10px">
@@ -201,6 +222,12 @@
     </section>
   </div>
 </main>
+<script>
+fetch("https://api.github.com/repos/charlessomogyi-eng/loraaprs-wardriver/releases/tags/android-beta").then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+  var a = j && j.assets && j.assets[0], n = j && /beta (\d+)/.exec(j.name || "");
+  if (a && n) document.getElementById("apkInfo").textContent = "Beta " + n[1] + ", updated " + a.updated_at.slice(0, 10) + ". Android 8 or newer. Not in the Play Store.";
+}).catch(function () {});
+</script>
 
 <footer>
   <div class="wrap">
