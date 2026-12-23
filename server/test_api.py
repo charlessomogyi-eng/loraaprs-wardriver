@@ -28,6 +28,8 @@ try:
     assert get("/v1/heard?call=bad%20call")[0] == 400
     assert get("/v1/heard?call=N0CALL-8&since=2020-01-01T00:00:00Z")[0] == 400   # more than 7 days
     assert get("/nope")[0] == 404
+    with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8799/v1/health", method="HEAD")) as x:
+        assert x.status == 200 and x.read() == b""      # uptime monitors ask this way
     import sqlite3
     time.sleep(0.5)                                      # the API logs just after it replies
     u = sqlite3.connect(os.path.join(d, "usage.db"))     # only the request that came from loraaprs.io was logged

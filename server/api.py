@@ -639,7 +639,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.cors()
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        """Uptime monitors often ask with HEAD: same answer as GET, without the body."""
+        self.do_GET()
 
     def do_OPTIONS(self):
         self.send_response(204)
