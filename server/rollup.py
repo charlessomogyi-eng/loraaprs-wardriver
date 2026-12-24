@@ -26,6 +26,10 @@ MAX_REACH_KM = 200                  # a longer "direct" hit is ignored as a like
 MAX_AIR_REACH_KM = 900              # balloons see much farther: about 480 km to the horizon from 44,000 ft
 OWN_IGATE_KM = 10                   # farther than this, a direct hit by an iGate with the sender's own callsign is not counted
 ALT_RE = re.compile(r"/A=(-?\d{6})")      # altitude in feet, as in /A=044446
+# Destination calls ("tocalls") of LoRa APRS iGate and digipeater firmware, from github.com/aprsorg/aprs-deviceid
+IGATE_TOCALLS = ("APLRG", "APLDG", "APLHB9", "APLHT1", "APLIF", "APLRS", "APLXY1")
+DIGI_TOCALLS = ("APLDI", "APLDL", "APLG", "APLHI", "APLP0", "APLPIK", "APLU0", "APLULD")
+NODE_DAYS = 7                       # a node is listed on the planner map if seen in this many days
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hits (
@@ -42,6 +46,7 @@ CREATE TABLE IF NOT EXISTS stations (
 CREATE INDEX IF NOT EXISTS stations_first ON stations (first);
 CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, packets INTEGER, rf INTEGER, stations INTEGER, igates INTEGER, squares INTEGER);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS nodes (src TEXT PRIMARY KEY, igate INTEGER NOT NULL, last INTEGER NOT NULL) WITHOUT ROWID;
 """
 
 
@@ -94,6 +99,57 @@ def connect(readonly=False):
     return c
 
 
+def _node(nodes, call, igate, t):
+    """Remember an iGate (1) or digipeater (0): an iGate stays an iGate."""
+    n = nodes.setdefault(call, [0, 0])
+    n[0] = max(n[0], igate)
+    n[1] = max(n[1], t)
+
+
+def _kind(dst):
+    """1 for iGate firmware, 0 for digipeater firmware, None for anything else."""
+    return 1 if dst.startswith(IGATE_TOCALLS) else 0 if dst.startswith(DIGI_TOCALLS) else None
+
+
+def _save_nodes(out, nodes):
+    out.executemany("INSERT INTO nodes VALUES (?,?,?) ON CONFLICT(src) DO UPDATE SET igate=MAX(igate, excluded.igate), "
+                    "last=MAX(last, excluded.last)", [(k, *v) for k, v in nodes.items()])
+
+
+def _fill_nodes(src, out):
+    """Once, when the node list is new: fill it from the packets already kept."""
+    if out.execute("SELECT 1 FROM meta WHERE k='nodes_filled'").fetchone():
+        return
+    since = (datetime.now(timezone.utc) - timedelta(days=NODE_DAYS)).strftime("%Y-%m-%d")
+    nodes = {}
+    for call, dst, ig, rf, rx in src.execute(
+            "SELECT src, dst, CASE WHEN rf THEN igate END, rf, MAX(rx_utc) FROM packets WHERE rx_utc >= ? GROUP BY 1, 2, 3, 4", (since,)):
+        t = int(datetime.fromisoformat(rx).timestamp())
+        if _kind(dst) is not None:
+            _node(nodes, call, _kind(dst), t)
+        if ig:
+            _node(nodes, ig, 1, t)
+    _save_nodes(out, nodes)
+    out.execute("INSERT INTO meta VALUES ('nodes_filled', '1')")
+    out.commit()
+
+
+def node_list():
+    """LoRa APRS iGates and digipeaters seen lately, at the position each one beacons. Never raises."""
+    try:
+        c = connect(readonly=True)
+        try:
+            rows = c.execute("SELECT n.src, n.igate, s.lat, s.lon, n.last FROM nodes n JOIN stations s ON s.src = n.src "
+                             "WHERE n.last > ? AND s.lat IS NOT NULL AND ABS(s.lat) <= 85 AND ABS(s.lon) < 180 ORDER BY n.src",
+                             (int(time.time() - NODE_DAYS * 86400),)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return []
+    return [{"call": call, "type": "igate" if ig else "digi", "lat": round(lat, 4), "lon": round(lon, 4), "last": last}
+            for call, ig, lat, lon, last in rows]
+
+
 def catch_up(packets_db, pause=0.0):
     """Count the packets that arrived since the last call. Returns how many were read. Safe to stop at any point:
     each chunk and the place reached are saved together."""
@@ -107,7 +163,7 @@ def catch_up(packets_db, pause=0.0):
         if top < last_id:                              # a new packet database: its numbers start again
             last_id = 0
         while True:
-            rows = src.execute("SELECT id, rx_utc, src, path, igate, rf, lat, lon, info FROM packets WHERE id > ? ORDER BY id LIMIT ?",
+            rows = src.execute("SELECT id, rx_utc, src, path, igate, rf, lat, lon, info, dst FROM packets WHERE id > ? ORDER BY id LIMIT ?",
                                (last_id, CHUNK)).fetchall()
             if not rows:
                 break
@@ -119,6 +175,7 @@ def catch_up(packets_db, pause=0.0):
             if len(rows) < CHUNK:
                 break
             time.sleep(pause)
+        _fill_nodes(src, out)
         _daily(src, out)
         _prune(out)
     finally:
@@ -129,8 +186,13 @@ def catch_up(packets_db, pause=0.0):
 
 def _count(out, rows):
     st = {}                                            # src -> [first, last, lat, lon, alt]
-    for _id, rx, call, _path, _ig, _rf, lat, lon, info in rows:
+    nodes = {}
+    for _id, rx, call, _path, ig, rf, lat, lon, info, dst in rows:
         t = int(datetime.fromisoformat(rx).timestamp())
+        if _kind(dst) is not None:
+            _node(nodes, call, _kind(dst), t)
+        if rf and ig:
+            _node(nodes, ig, 1, t)
         s = st.get(call)
         if s is None:
             s = st[call] = [t, t, None, None, 0]
@@ -146,6 +208,7 @@ def _count(out, rows):
         "INSERT INTO stations VALUES (?,?,?,?,?,?) ON CONFLICT(src) DO UPDATE SET first=MIN(first, excluded.first), "
         "last=MAX(last, excluded.last), lat=COALESCE(excluded.lat, lat), lon=COALESCE(excluded.lon, lon), alt=MAX(alt, excluded.alt)",
         [(k, *v) for k, v in st.items()])
+    _save_nodes(out, nodes)
     known = {}
 
     def station(call):
@@ -154,7 +217,7 @@ def _count(out, rows):
         return known[call]
 
     hits = {}
-    for _id, rx, call, path, ig, rf, lat, lon, _info in rows:
+    for _id, rx, call, path, ig, rf, lat, lon, _info, _dst in rows:
         if not rf or not ig or lat is None or abs(lat) > 85 or abs(lon) >= 180:
             continue
         direct = not used_hops(path)

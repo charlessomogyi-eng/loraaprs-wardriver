@@ -611,7 +611,17 @@ def live_map(q):
     return 200, _live.answer(since)
 
 
-KNOWN_PATHS = {"/v1/health", "/v1/heard", "/v1/stats", "/v1/leaderboard", "/v1/coverage", "/v1/live"}
+_nodes = [0.0, None]                                 # when it was read, the answer
+
+
+def nodes():
+    """For the RF planner's map: known LoRa APRS iGates and digipeaters. Read at most once a minute."""
+    if time.time() - _nodes[0] > 60 or not _nodes[1]["nodes"]:
+        _nodes[:] = [time.time(), {"updated": iso(datetime.now(timezone.utc)), "days": rollup.NODE_DAYS, "nodes": rollup.node_list()}]
+    return 200, _nodes[1]
+
+
+KNOWN_PATHS = {"/v1/health", "/v1/heard", "/v1/stats", "/v1/leaderboard", "/v1/coverage", "/v1/live", "/v1/nodes"}
 
 
 def parse_iso(t):
@@ -679,6 +689,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(*leaderboard(parse_qs(u.query)))
             elif u.path == "/v1/coverage":
                 self.reply(*coverage(parse_qs(u.query)))
+            elif u.path == "/v1/nodes":
+                self.reply(*nodes())
             elif u.path == "/v1/live":
                 self.reply(*live_map(parse_qs(u.query)))
             else:

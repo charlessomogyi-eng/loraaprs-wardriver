@@ -100,6 +100,12 @@ The API recomputes it in the background every 5 minutes, so requests never wait 
 The optional `grid` (4-character Maidenhead locator) adds the stations last heard in that square;
 the phone sends only the grid, never its position.
 
+## Node list
+
+`GET /v1/nodes` lists LoRa APRS iGates and digipeaters seen in the last 7 days (callsign, type, beaconed position, last
+seen), for the RF planner's map. A station is listed if it runs known iGate or digipeater firmware or has passed on a
+packet it heard on the air.
+
 ## Leaderboard
 
 `GET /v1/leaderboard?days=7|30&grid=FN20&call=N0CALL-8` ranks stations that moved, from the packets the
