@@ -698,6 +698,7 @@ function kmBetween(a, b) {
 }
 // Driving directions in Google Maps (the app, or the website when it is not installed). The place is where the station says it is.
 const DRIVE_WARN = 'Node locations are what each station reports. They may be approximate or hidden on purpose, so there is no guarantee the node is actually there.';
+const DRIVE_BG = ' In a browser, recording can pause while Google Maps is on this screen. The Android app is built to keep recording.';
 function driveUrl(lat, lon) {
   return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent((+lat).toFixed(5) + ',' + (+lon).toFixed(5)) + '&travelmode=driving';
 }
@@ -938,7 +939,7 @@ if (typeof module !== 'undefined') module.exports = { driveUrl, nearestNodes, ma
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-24a';
+const APP_VERSION = 'beta 2026-12-24b';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1602,7 +1603,7 @@ function renderStations(ev) {
       el.onclick = ev2 => {
         ev2.stopPropagation();
         const at = m.getLngLat(), far = lastFix ? distTxt(kmBetween(lastFix, { lat: at.lat, lon: at.lng })) + ' from you<br>' : '';
-        showPopup(at, `<b>${esc(call)}</b><br>${far}<a class="drv" href="${driveUrl(at.lat, at.lng)}" target="_blank" rel="noopener">Drive there</a><div class="note">${DRIVE_WARN}</div>`);
+        showPopup(at, `<b>${esc(call)}</b><br>${far}<a class="drv" href="${driveUrl(at.lat, at.lng)}" target="_blank" rel="noopener">Drive there</a><div class="note">${DRIVE_WARN}${NATIVE ? '' : DRIVE_BG}</div>`);
       };
     } else m.setLngLat([pos.lon, pos.lat]);
     m.getElement().classList.toggle('digi', digis.has(call) || heardBy.has(call));
@@ -2053,7 +2054,7 @@ $('bNodes').onclick = async () => {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const near = nearestNodes((await res.json()).nodes, from, 12);
     if (!near.length) { body.textContent = 'No nodes in the list right now. Try again later.'; return; }
-    body.innerHTML = `<p style="margin:0 0 8px">${DRIVE_WARN}</p><div class="nodes">` + near.map(n =>
+    body.innerHTML = `<p style="margin:0 0 8px">${DRIVE_WARN}${NATIVE ? '' : DRIVE_BG}</p><div class="nodes">` + near.map(n =>
       `<div><span><b style="font-family:var(--mono);color:var(--text)">${esc(n.call)}</b><br>${n.type === 'digi' ? 'Digipeater' : 'iGate'}, ${distTxt(n.km)}, seen ${ago(Date.now() - n.last * 1000)} ago</span><a class="drv" href="${driveUrl(n.lat, n.lon)}" target="_blank" rel="noopener">Drive there</a></div>`).join('') + '</div>';
   } catch (e) { body.textContent = navigator.onLine ? 'The list could not be loaded. Try again in a minute.' : 'No data connection. Try again when you are online.'; }
   finally { btn.disabled = false; }
