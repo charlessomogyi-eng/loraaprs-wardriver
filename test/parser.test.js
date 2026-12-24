@@ -397,4 +397,13 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.strictEqual(c.compareDrives(mk(-70, 0), mk(-70, 0.004), { lat: 40, lon: -83 }, [0], 'G-10').spots.length, 0);
 }
 
+// Driving to a node: the link, and the nearest ones first
+{
+  assert.strictEqual(c.driveUrl(40.25, -74.0831234), 'https://www.google.com/maps/dir/?api=1&destination=40.25000%2C-74.08312&travelmode=driving');
+  const near = c.nearestNodes([{ call: 'FAR', lat: 41, lon: -83 }, { call: 'NEAR', lat: 40.1, lon: -83 }, { call: 'BAD', lat: null, lon: 1 }, null], { lat: 40, lon: -83 }, 5);
+  assert.deepStrictEqual(near.map(n => n.call), ['NEAR', 'FAR']);
+  assert.ok(Math.abs(near[0].km - 11.1) < 0.1);
+  assert.deepStrictEqual(c.nearestNodes(undefined, { lat: 0, lon: 0 }, 5), []);
+}
+
 console.log('all parser tests passed');

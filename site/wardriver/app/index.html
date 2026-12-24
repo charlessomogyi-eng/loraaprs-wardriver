@@ -134,6 +134,10 @@
   .maplibregl-ctrl-attrib { background:rgba(27,26,25,.8) !important; color:var(--dim); }
   .maplibregl-ctrl-attrib a { color:var(--dim) !important; }
   .stn { font:700 11px var(--mono); background:#1b1a19ee; color:var(--text); border:1.5px solid var(--green); border-radius:999px; padding:2px 7px; white-space:nowrap; }
+  .stn { cursor:pointer; }
+  .drv { display:inline-block; margin:8px 0; background:var(--amber); color:#1b1206; border-radius:9px; padding:9px 13px; font-weight:700; text-decoration:none; white-space:nowrap; }
+  .nodes > div { display:flex; align-items:center; gap:10px; border-top:1px solid #3a3632; padding:4px 0; }
+  .nodes > div > span { flex:1; min-width:0; }
   .stn.digi { border-color:var(--amber); }
   .me { width:18px; height:18px; border-radius:50%; background:var(--blue); border:3px solid #fff; box-shadow:0 0 0 6px #5aa3e033; }
 
@@ -315,6 +319,11 @@
   <!-- CONNECT -->
   <!-- STATS -->
   <section class="pane" id="paneStats"><div class="pad">
+    <h2>Drive toward a node</h2>
+    <div class="card">
+      <div id="nodeBody" class="note">The nearest iGates and digipeaters heard in the last 7 days, with directions in Google Maps. Your position stays on this phone while they are sorted.</div>
+      <button class="btn sec" id="bNodes" style="margin-top:10px">Show nodes near me</button>
+    </div>
     <div id="lbBody"></div>
     <div class="st-row">
       <button data-h="1">1 h</button><button data-h="6">6 h</button><button data-h="24" class="on">24 h</button>
@@ -687,6 +696,16 @@ function kmBetween(a, b) {
   const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
   return 12742 * Math.asin(Math.min(1, Math.sqrt(x)));
 }
+// Driving directions in Google Maps (the app, or the website when it is not installed). The place is where the station says it is.
+const DRIVE_WARN = 'Node locations are what each station reports. They may be approximate or hidden on purpose, so there is no guarantee the node is actually there.';
+function driveUrl(lat, lon) {
+  return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent((+lat).toFixed(5) + ',' + (+lon).toFixed(5)) + '&travelmode=driving';
+}
+// The nearest iGates and digipeaters from the server's list, worked out on the phone.
+function nearestNodes(nodes, from, count) {
+  return (Array.isArray(nodes) ? nodes : []).filter(n => n && typeof n.call === 'string' && Number.isFinite(n.lat) && Number.isFinite(n.lon) && Math.abs(n.lat) <= 90 && Math.abs(n.lon) <= 180)
+    .map(n => ({ ...n, km: kmBetween(from, n) })).sort((a, b) => a.km - b.km).slice(0, count);
+}
 // Where the stations that heard us are: iGate positions from the server, then anything the tracker itself heard. As they beacon it, which can be rough.
 function heardPositions(sess) {
   const out = {};
@@ -914,12 +933,12 @@ function linkBarState(want, connected, trying) {
   return { show: true, level: 'bad', text: `Not recording: the tracker has been disconnected since ${hhmm}. Tap here to reconnect.` };
 }
 
-if (typeof module !== 'undefined') module.exports = { matchHearings, kmBetween, directHearers, driveStats, compareDrives, followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+if (typeof module !== 'undefined') module.exports = { driveUrl, nearestNodes, matchHearings, kmBetween, directHearers, driveStats, compareDrives, followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-22l';
+const APP_VERSION = 'beta 2026-12-24a';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1580,6 +1599,11 @@ function renderStations(ev) {
       const el = document.createElement('div'); el.className = 'stn'; el.textContent = call;
       m = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([pos.lon, pos.lat]).addTo(map);
       stnMarkers.set(call, m);
+      el.onclick = ev2 => {
+        ev2.stopPropagation();
+        const at = m.getLngLat(), far = lastFix ? distTxt(kmBetween(lastFix, { lat: at.lat, lon: at.lng })) + ' from you<br>' : '';
+        showPopup(at, `<b>${esc(call)}</b><br>${far}<a class="drv" href="${driveUrl(at.lat, at.lng)}" target="_blank" rel="noopener">Drive there</a><div class="note">${DRIVE_WARN}</div>`);
+      };
     } else m.setLngLat([pos.lon, pos.lat]);
     m.getElement().classList.toggle('digi', digis.has(call) || heardBy.has(call));
   }
@@ -2017,6 +2041,23 @@ function stTable(rows, cols) {
   return '<table class="st">' + rows.map(r => '<tr>' + cols.map(([k, cls, f]) => `<td class="${cls || ''}">${esc(f ? f(r) : String(r[k]))}</td>`).join('') + '</tr>').join('') + '</table>';
 }
 $('covLink').addEventListener('click', () => { $('covLink').href = '/wardriver/coverage/' + (lastFix ? '#10/' + lastFix.lat.toFixed(1) + '/' + lastFix.lon.toFixed(1) : ''); });   // open it on your own area
+// The list is worldwide and about half a megabyte, so it is only fetched when asked for.
+$('bNodes').onclick = async () => {
+  const body = $('nodeBody'), btn = $('bNodes');
+  btn.disabled = true; body.textContent = 'Finding your position…';
+  try {
+    const from = lastFix || await new Promise(done => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => done({ lat: p.coords.latitude, lon: p.coords.longitude }), () => done(null), { timeout: 15000, maximumAge: 60000 }) : done(null));
+    if (!from) { body.textContent = 'No position yet. Allow location for this app and try again outdoors.'; return; }
+    body.textContent = 'Loading the list…';
+    const res = await fetch(API_BASE + '/v1/nodes', { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const near = nearestNodes((await res.json()).nodes, from, 12);
+    if (!near.length) { body.textContent = 'No nodes in the list right now. Try again later.'; return; }
+    body.innerHTML = `<p style="margin:0 0 8px">${DRIVE_WARN}</p><div class="nodes">` + near.map(n =>
+      `<div><span><b style="font-family:var(--mono);color:var(--text)">${esc(n.call)}</b><br>${n.type === 'digi' ? 'Digipeater' : 'iGate'}, ${distTxt(n.km)}, seen ${ago(Date.now() - n.last * 1000)} ago</span><a class="drv" href="${driveUrl(n.lat, n.lon)}" target="_blank" rel="noopener">Drive there</a></div>`).join('') + '</div>';
+  } catch (e) { body.textContent = navigator.onLine ? 'The list could not be loaded. Try again in a minute.' : 'No data connection. Try again when you are online.'; }
+  finally { btn.disabled = false; }
+};
 async function loadStats() {
   clearTimeout(stTimer);
   if (!$('paneStats').classList.contains('on')) return;

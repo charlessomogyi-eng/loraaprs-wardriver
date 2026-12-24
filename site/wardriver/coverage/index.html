@@ -58,6 +58,7 @@
   .maplibregl-popup-close-button { color:var(--dim); font-size:18px; }
   .maplibregl-ctrl-attrib { background:rgba(27,26,25,.8) !important; color:var(--dim); }
   .maplibregl-ctrl-attrib a { color:var(--dim) !important; }
+  .drv { display:inline-block; margin:8px 0; background:#e08c1a; color:#1b1206; border-radius:9px; padding:9px 13px; font-weight:700; text-decoration:none; }
   .pop b { font-family:ui-monospace, Menlo, Consolas, monospace; }
 </style>
 </head>
@@ -78,7 +79,7 @@
   <details class="card" open id="legend">
     <summary>What am I looking at?</summary>
     <p><span class="sw" style="background:#4fb06d66"></span>A square (about 600 m) where an iGate heard a LoRa APRS station on RF and put it on APRS-IS with a position. A darker square means more stations were heard there.</p>
-    <p><span class="sw" style="background:var(--blue);border-color:#fff;border-radius:50%"></span>An iGate, at the position it beacons. Tap one for its numbers.</p>
+    <p><span class="sw" style="background:var(--blue);border-color:#fff;border-radius:50%"></span>An iGate, at the position it beacons. Tap one for its numbers and driving directions.</p>
     <p><b>No square does not mean no coverage.</b> It only means nothing was reported there. Squares where a test was sent and not heard (red in the wardriver app) are not on this map, because nothing uploads them yet. Stations are counted, not named.</p>
   </details>
   <div id="nomap"><div><p><b>The map could not load.</b></p><p>It needs a connection to the map library. Reload the page, or try again in a minute.</p></div></div>
@@ -123,6 +124,13 @@ function say(lines) {                                  // the status box: plain 
   for (const l of lines) box.appendChild(el('div', l.text, l.warn ? 'warn' : ''));
 }
 
+function driveLink(ll) {                               // directions in Google Maps, to where the station says it is
+  const a = el('a', 'Drive there', 'drv');
+  a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(ll[1].toFixed(5) + ',' + ll[0].toFixed(5)) + '&travelmode=driving';
+  a.target = '_blank'; a.rel = 'noopener';
+  return a;
+}
+const DRIVE_WARN = 'Node locations are what each station reports. They may be approximate or hidden on purpose, so there is no guarantee the node is actually there.';
 function showPopup(ll, nodes) {
   if (popup) popup.remove();
   const box = el('div', null, 'pop');
@@ -205,7 +213,7 @@ function addLayers() {
     const hit = map.queryRenderedFeatures(e.point, { layers: ['ig'] })[0];
     if (hit) {
       const p = hit.properties;
-      showPopup(hit.geometry.coordinates, [el('b', p.call), el('div', 'Heard stations on RF in ' + plural(+p.squares, 'square', 'squares') + ' (' + plural(+p.packets, 'packet', 'packets') + ') in this period.')]);
+      showPopup(hit.geometry.coordinates, [el('b', p.call), el('div', 'Heard stations on RF in ' + plural(+p.squares, 'square', 'squares') + ' (' + plural(+p.packets, 'packet', 'packets') + ') in this period.'), driveLink(hit.geometry.coordinates), el('div', DRIVE_WARN)]);
       return;
     }
     const sq = map.queryRenderedFeatures(e.point, { layers: ['sq-fill'] })[0];
