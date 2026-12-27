@@ -61,7 +61,7 @@ In the browser the phone screen must stay on: the page holds a Wake Lock, but br
 
 - Inspired by [MeshMapper](https://meshmapper.net/), the wardriving app for MeshCore. This project was written from scratch and uses none of its code.
 - Tracker firmware by CA2RXU (LoRa APRS Tracker) and F4MLV (the T-Deck build).
-- Maps by [OpenFreeMap](https://openfreemap.org/) with data from OpenStreetMap contributors, satellite imagery by Esri, drawn with [MapLibre GL JS](https://maplibre.org/).
+- Maps by [OpenFreeMap](https://openfreemap.org/) with data from OpenStreetMap contributors, satellite imagery by Esri, drawn with [MapLibre GL JS](https://maplibre.org/) (BSD-3-Clause, copied into `site/wardriver/vendor/` with its license).
 - Packet data for the Stats tab comes from the APRS-IS network.
 
 ## License

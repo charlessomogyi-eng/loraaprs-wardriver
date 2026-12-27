@@ -30,7 +30,7 @@ PAGES = [
     ("RF planner terrain (AWS, not ours)", "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N39/N39W105.hgt.gz", None, False),
     ("RF planner place search (OpenStreetMap, not ours)", "https://nominatim.openstreetmap.org/status", "OK", False),
     ("Android download", "https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/download/android-beta/wardriver.apk", None, False),
-    ("Map drawing library (jsDelivr, not ours)", "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js", None, False),
+    ("Map drawing library", SITE + "/wardriver/vendor/maplibre-gl-5.24.2/maplibre-gl.js", None, False),
     ("Map background (OpenFreeMap, not ours)", "https://tiles.openfreemap.org/styles/dark", '"layers"', False),
 ]
 SLOW_PAGE_S = 5

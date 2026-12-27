@@ -18,7 +18,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<link rel="stylesheet" href="../vendor/maplibre-gl-5.24.2/maplibre-gl.css">
 <style>
   :root {
     --bg:#131211; --bar:#1b1a19; --card:#2a2827; --card2:#222120; --line:#3a3735;
@@ -438,7 +438,7 @@
   <button data-p="Set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Settings</button>
 </nav>
 
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script src="../vendor/maplibre-gl-5.24.2/maplibre-gl.js"></script>
 <script id="core">
 // ---------- KISS / AX.25 / RXT core (pure functions, no DOM) ----------
 const FEND = 0xC0, FESC = 0xDB, TFEND = 0xDC, TFESC = 0xDD;
@@ -939,7 +939,7 @@ if (typeof module !== 'undefined') module.exports = { driveUrl, nearestNodes, ma
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-24b';
+const APP_VERSION = 'beta 2026-12-27';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -2201,7 +2201,7 @@ checkNewApp();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
-      const urls = [...document.querySelectorAll('script[src^="http"], link[rel="stylesheet"][href^="http"]')].map(el => el.src || el.href);
+      const urls = [...document.querySelectorAll('script[src*="maplibre-gl"], link[rel="stylesheet"][href*="maplibre-gl"]')].map(el => el.src || el.href);
       if (reg.active && urls.length) reg.active.postMessage({ cache: urls });
     }).catch(() => {});
   });

@@ -5,13 +5,13 @@
 // very slow. It handles two things and leaves everything else (the API, map tiles, status.json)
 // to the browser:
 //   1. the page itself, under this folder
-//   2. the MapLibre script and stylesheet, which are loaded from a CDN
+//   2. the MapLibre script and stylesheet, in ../vendor/
 //
 // To retire this worker, publish a version of this file that unregisters itself.
 
-const CACHE = 'wardriver-app-v36';
+const CACHE = 'wardriver-app-v37';
 const SCOPE = self.registration.scope;                       // e.g. https://loraaprs.io/wardriver/app/
-const MAPLIBRE = /\/maplibre-gl@[^/]+\/dist\/maplibre-gl\.(js|css)$/;
+const MAPLIBRE = /\/vendor\/maplibre-gl-[^/]+\/maplibre-gl\.(js|css)$/;
 const SLOW_MS = 4000;                                        // serve the saved copy if the network takes longer than this
 
 self.addEventListener('install', e => {
@@ -27,7 +27,7 @@ self.addEventListener('activate', e => {
   );
 });
 
-// The page tells us which CDN files it uses, so they are saved on the first visit.
+// The page tells us which library files it uses, so they are saved on the first visit.
 self.addEventListener('message', e => {
   const urls = ((e.data && e.data.cache) || []).filter(u => typeof u === 'string' && MAPLIBRE.test(new URL(u, SCOPE).pathname));
   if (!urls.length) return;
@@ -41,11 +41,9 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin === location.origin) {
-    if (url.href.startsWith(SCOPE)) e.respondWith(networkFirst(req));
-  } else if (MAPLIBRE.test(url.pathname)) {
-    e.respondWith(cacheFirst(req));
-  }
+  if (url.origin !== location.origin) return;
+  if (MAPLIBRE.test(url.pathname)) e.respondWith(cacheFirst(req));
+  else if (url.href.startsWith(SCOPE)) e.respondWith(networkFirst(req));
 });
 
 // Saving a copy must never be able to break loading the page.
@@ -69,7 +67,7 @@ async function cacheFirst(req) {
   const saved = await cache.match(req.url, { ignoreVary: true });
   if (saved) return saved;
   try {
-    const res = await fetch(req.url, { mode: 'cors' });      // CDN files are public and send CORS headers
+    const res = await fetch(req.url, { mode: 'cors' });      // the version is in the folder name, so a saved copy never goes stale
     if (res.status === 200) save(cache, req.url, res);
     return res;
   } catch (err) {
