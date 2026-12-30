@@ -287,7 +287,7 @@ minutes; until then the leaderboard and the coverage map answer "not ready". The
 
 ## Signal strength (experimental)
 
-Some LoRa iGates can send RSSI and SNR to APRS-IS with each packet, in the CA2RXU iGate firmware with the setting "Send IS2 Metadata
+Some LoRa iGates can send RSSI and SNR to APRS-IS with each packet, in the CE2RXU iGate firmware with the setting "Send IS2 Metadata
 (RSSI/SNR) to APRS-IS". Only servers and clients that speak IS2, the new protocol in aprsc, carry these values. `signals.py` makes a second read-only
 connection to receive them (`IS2_SERVER`, default `is2.aprs2.net`; set it to nothing to switch it off) and `/v1/heard` adds `rssi` and `snr` to
 the packets that have them. IS2 is marked as work in progress by its authors. This reader was tested against a stand-in server written from the

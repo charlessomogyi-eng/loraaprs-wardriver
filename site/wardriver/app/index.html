@@ -353,7 +353,7 @@
     <h2>Before you drive</h2>
     <div class="card note">
       <span class="webonly"><b>Chrome on Android only.</b> iPhones cannot use Web Bluetooth.<br></span>
-      <b>Trackers.</b> Built for the LILYGO T-Deck Plus with the F4MLV firmware. A tracker on CA2RXU firmware, set to Bluetooth LE and KISS, also connects. Other Bluetooth radios, such as Meshtastic and MeshCore nodes, can appear in the list but are not LoRa APRS trackers and will not work here.<br>
+      <b>Trackers.</b> Built for the LILYGO T-Deck Plus with the F4MLV firmware. A tracker on CE2RXU firmware, set to Bluetooth LE and KISS, also connects. Other Bluetooth radios, such as Meshtastic and MeshCore nodes, can appear in the list but are not LoRa APRS trackers and will not work here.<br>
       <b>Turn Bluetooth on at the tracker.</b> On some trackers (the F4MLV T-Deck build, for one) it is off after every restart.<br>
       <b>Close other apps using the tracker's Bluetooth</b> (APRS Connect, APRSdroid). Only one can connect at a time.<br>
       <b>First time:</b> your phone asks for your location (choose Precise) and for "Nearby devices". Allow both.<br>
@@ -2025,7 +2025,7 @@ async function checkIgates() {
 }
 // ---------- Stats tab: /v1/stats ----------
 let stHours = 24, stTimer = null;
-const TOCALLS = { APLRG1: 'CA2RXU iGate firmware', APLRT1: 'CA2RXU tracker firmware' };
+const TOCALLS = { APLRG1: 'CE2RXU iGate firmware', APLRT1: 'CE2RXU tracker firmware' };
 // APL... tocalls whose entry in the APRS device registry (aprsorg/aprs-deviceid) does not say LoRa.
 const NOT_CONFIRMED_LORA = /^(APLC..|APLETK|APLFM.|APLIG.|APLLO.|APLM..|APLS..|APLUL[^DT])$/;
 const notLora = t => NOT_CONFIRMED_LORA.test(String(t || '').split('-')[0]);

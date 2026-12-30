@@ -49,7 +49,7 @@ Set `message` to an empty string to clear it. Pages already open pick it up with
 
 ## Requirements for the phone page
 
-- A LoRa APRS tracker running **CA2RXU LoRa_APRS_Tracker** firmware or a fork of it
+- A LoRa APRS tracker running **CE2RXU LoRa_APRS_Tracker** firmware or a fork of it
   (for example F4MLV's T-Deck build), with Bluetooth on, **BLE** mode and **KISS** format.
 - Chrome on Android. The page must be served over **https** (Web Bluetooth requirement).
 - Turn **APRS-IS off on the tracker** while wardriving, or its own uploads will look like RF coverage.
@@ -60,7 +60,7 @@ In the browser the phone screen must stay on: the page holds a Wake Lock, but br
 ## Credits
 
 - Inspired by [MeshMapper](https://meshmapper.net/), the wardriving app for MeshCore. This project was written from scratch and uses none of its code.
-- Tracker firmware by CA2RXU (LoRa APRS Tracker) and F4MLV (the T-Deck build).
+- Tracker firmware by CE2RXU (LoRa APRS Tracker) and F4MLV (the T-Deck build).
 - Maps by [OpenFreeMap](https://openfreemap.org/) with data from OpenStreetMap contributors, satellite imagery by Esri, drawn with [MapLibre GL JS](https://maplibre.org/) (BSD-3-Clause, copied into `site/wardriver/vendor/` with its license).
 - Packet data for the Stats tab comes from the APRS-IS network.
 
