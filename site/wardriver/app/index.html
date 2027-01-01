@@ -388,7 +388,9 @@
       <div class="field"><label for="pastSet">Past squares</label><select id="pastSet"><option value="on">Show</option><option value="off">Hide</option></select></div>
       <p class="note" style="margin:0 0 12px">Faint squares under your drive: where drivers who share, you included, were heard (green) and not heard (red). Only drives made with this app. Zoom in to see them.</p>
       <div class="field"><label for="shareSet">Share my squares</label><select id="shareSet"><option value="off">Off</option><option value="on">On</option></select></div>
-      <p class="note" style="margin:0">When this is on, the green and red squares of your drives are added to the shared map by themselves. It is anonymous: only the square, heard or not heard, and the day. No callsign, no route, no time. Squares within about 1.5 km (1 mile) of where any drive saved on this phone began or ended are left out, and so are drives with fewer than 10 beacons.</p>
+      <p class="note" style="margin:0">When this is on, the green and red squares of your drives are added to the shared map by themselves. It is anonymous: only the square, heard or not heard, and the day. No callsign, no route, no time. Drives with fewer than 10 beacons are left out.</p>
+      <div class="field" style="margin-top:12px"><label for="trimSet">Hide start and end</label><select id="trimSet"><option value="on">On</option><option value="off">Off</option></select></div>
+      <p class="note" style="margin:0">On: squares within about 1.5 km (1 mile) of where any drive saved on this phone began or ended are not shared. Off: all of them are shared, which can show where you live.</p>
       <p class="note" id="shareInfo" style="margin:8px 0 0"></p>
     </div>
     <h2>Privacy</h2>
@@ -967,7 +969,7 @@ if (typeof module !== 'undefined') module.exports = { driveEnds, squaresToShare,
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2027-01-01b';
+const APP_VERSION = 'beta 2027-01-01c';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1012,7 +1014,7 @@ setInterval(() => { if (diagDirty) { diagDirty = false; store.set(DIAG_KEY, diag
 // Bluetooth connection changes are kept next to the events (not among them) so a gap in the log can be explained.
 function logLink(state, detail) { dlog('link', detail ? state + ': ' + detail : state); (session.links = session.links || []).push(detail ? { t: Date.now(), state, detail } : { t: Date.now(), state }); saveSession(); }
 
-let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true, colors: 'std', past: 'on', share: 'off', shareFrom: 0, units: /^en-(US|GB)/i.test(navigator.language || '') ? 'mi' : 'km' }, store.get(SET_KEY, {}));
+let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true, colors: 'std', past: 'on', share: 'off', shareFrom: 0, trim: 'on', units: /^en-(US|GB)/i.test(navigator.language || '') ? 'mi' : 'km' }, store.get(SET_KEY, {}));
 let session = store.get(CUR_KEY, null);
 let drives = store.get(HIST_KEY, []);
 let view = null;            // { session, label, cutoff } when looking at a saved drive
@@ -1942,7 +1944,7 @@ let installAsk = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; $('installCard').style.display = ''; });
 addEventListener('appinstalled', () => { installAsk = null; $('installCard').style.display = 'none'; dlog('installed'); });
 $('bInstall').onclick = () => { if (installAsk) installAsk.prompt(); };
-$('pastSet').value = settings.past; $('shareSet').value = settings.share;
+$('pastSet').value = settings.past; $('shareSet').value = settings.share; $('trimSet').value = settings.trim;
 $('pastSet').onchange = () => { settings.past = $('pastSet').value; saveSettings(); drawPast(); loadPast(); };
 // ---------- sharing squares (off until the driver turns it on) ----------
 // SHARE_KEY remembers the random id each drive was shared under, apart from the drive itself, so that shared squares can still be
@@ -1968,7 +1970,7 @@ async function syncShares() {
       delete shares[id]; store.set(SHARE_KEY, shares);
     }
     if (settings.share !== 'on') return;
-    const ends = [session, ...drives].flatMap(s => driveEnds(s, settings.acc));
+    const ends = settings.trim === 'off' ? [] : [session, ...drives].flatMap(s => driveEnds(s, settings.acc));
     for (const s of [...drives, session]) {
       const last = s.events.length ? s.events[s.events.length - 1].t : 0;
       if (!last || s.noShare || last < settings.shareFrom || (s === session && Date.now() - last < SHARE_IDLE_MS)) continue;
@@ -1994,6 +1996,11 @@ $('shareSet').onchange = () => {
     store.set(SHARE_KEY, shares);
   }
   saveSettings(); shareInfo(); syncShares();
+};
+$('trimSet').onchange = () => {
+  if ($('trimSet').value === 'off' && !confirm('Share squares where your drives start and end too? They can show where you live.')) $('trimSet').value = 'on';
+  settings.trim = $('trimSet').value;
+  saveSettings(); syncShares();
 };
 shareInfo(); setTimeout(syncShares, 20000); setInterval(syncShares, 300000);
 $('bWipe').onclick = () => {

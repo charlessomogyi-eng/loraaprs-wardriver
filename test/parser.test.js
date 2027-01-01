@@ -421,6 +421,7 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert(sq.some(q => q[2] === 0) && sq.some(q => q[2] === 1));
   const home = { lat: 45.06, lon: -100 };
   assert(c.squaresToShare(s, [...ends, home]).length < sq.length);
+  assert(c.squaresToShare(s, []).length > sq.length);      // start and end not hidden: nothing trimmed
   s.events.push(ev(3, true)); assert(c.squaresToShare(s, ends).filter(q => q[2]).length === sq.filter(q => q[2]).length + 1);
   assert.deepStrictEqual(c.squaresToShare({ events: s.events.slice(0, 9) }, []), []);
 }
