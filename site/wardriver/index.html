@@ -104,7 +104,7 @@
       <ul class="plain">
         <li><b>It listens to your tracker over Bluetooth LE.</b> When the tracker beacons, the page logs it with your phone's GPS position and time.</li>
         <li><b>It marks each beacon.</b> Green if the tracker hears a digipeater repeat it within about 45 seconds, or if an iGate heard it on RF and put it on the internet (our server checks APRS-IS for you). Red if neither happened, amber while it is still waiting. Each beacon also colors a square on the map, so you see where you were heard.</li>
-        <li><b>The log stays on your phone.</b> Your drive is never uploaded. To show which iGates heard you, the page asks our server about your tracker's callsign, and the server keeps a short usage log of callsign, first and last time seen and a request count, and for 14 days a troubleshooting log of each request (time, the callsign asked about and how many packets came back). It does not store your position or your IP address. You can export a drive as an NDJSON file (one line per event) and open it again later to play it back.</li>
+        <li><b>The log stays on your phone.</b> Your route is never uploaded. If you turn on <b>Share my squares</b> (Settings tab, off to begin with), the green and red squares of your drives are added to the shared map without your callsign, route or times. To show which iGates heard you, the page asks our server about your tracker's callsign, and the server keeps a short usage log of callsign, first and last time seen and a request count, and for 14 days a troubleshooting log of each request (time, the callsign asked about and how many packets came back). Those logs hold no position and no IP address. You can export a drive as an NDJSON file (one line per event) and open it again later to play it back.</li>
       </ul>
       <div class="callout"><b>It does not transmit.</b> The tracker sends its own beacons, so the tracker needs its own GPS fix (or another way to beacon). A T3 set up the phone-GPS way, with GPS disabled, will not beacon on its own and gives you nothing to log.</div>
       <div class="callout"><b>Red does not mean nobody heard you.</b> It means no digipeater repeat reached your tracker and no iGate put the beacon on the internet. A station that only listens leaves no trace. While you have no data connection a beacon stays amber, and the page asks again later.</div>
@@ -239,7 +239,14 @@
         <span><i style="background:#e08c1a"></i>Beacon sent, waiting</span>
       </div>
       <p class="sub" style="margin-top:14px">A red dot means nobody repeated the beacon in a way your tracker could hear, and no iGate reported it. It does not prove nobody received it.</p>
-      <p class="sub">Want to see where LoRa APRS stations have been heard by anyone, not only on your drives? Try the <a href="/wardriver/coverage/">community coverage map (beta)</a>. It is built from what APRS-IS shows, so it has a square only where an iGate reported a station.</p>
+      <p class="sub">Want to see where LoRa APRS stations have been heard by anyone, not only on your drives? Try the <a href="/wardriver/coverage/">community coverage map (beta)</a>. Green squares come from what APRS-IS shows and stay on the map. Red squares come from drivers who choose to share.</p>
+      <h3>Share your green and red squares</h3>
+      <ol>
+        <li>In the app, open the <b>Settings</b> tab, the last one in the bar at the bottom.</li>
+        <li>Scroll to <b>Shared map</b> and set <b>Share my squares</b> to <b>On</b>.</li>
+        <li>If drives are already saved on the phone, it asks whether to share those too.</li>
+      </ol>
+      <p>A drive is shared about 10 minutes after its last beacon, while the app is open. Only the square, heard or not heard, and the day are sent. Squares within about 1.5 km (1 mile) of where any drive saved on the phone began or ended are left out. Set it back to <b>Off</b> to stop, and the app offers to remove what you shared. <b>Past squares</b>, in the same place, shows or hides the shared map under your drive.</p>
     </section>
 
     <section id="compare" class="part">

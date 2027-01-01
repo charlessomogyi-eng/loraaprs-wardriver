@@ -13,9 +13,11 @@ Listens on 127.0.0.1 only; the public reaches it through a Cloudflare Tunnel
                                     who has been heard in the most map squares, farthest from an iGate and
                                     by the most iGates, over the last 7 or 30 days (optionally one grid square;
                                     with call, also that station's rank)
+  POST /v1/drive                    squares an app user chose to share (see shared.py)
   GET /v1/coverage?days=7&bbox=W,S,E,N
                                     map squares (zoom 16) where an iGate heard a station on RF, over the last 7 or 30
-                                    days, and the iGates that did the hearing; bbox is optional
+                                    days (or days=all: since records began), the iGates that did the hearing, and the squares app
+                                    users shared (shared_green, red); bbox is optional
   GET /v1/live?since=N              every station heard with a position in the last 24 hours, for the live map; with since
                                     (the "next" of the last answer) only the stations heard after that
 """
@@ -42,6 +44,7 @@ import live
 import opslog
 import rollup
 import sdwatch
+import shared
 import signals
 from rollup import AIRBORNE_FT, MAX_AIR_REACH_KM, MAX_REACH_KM, km_between, skip_own_igate, tile16, used_hops
 
@@ -65,7 +68,8 @@ BOARD_TTL = {7: 1800, 30: 10800}     # seconds between background refreshes
 BOARD_TOP = 20
 MIN_SQUARES = 2                      # a station needs this many map squares to be ranked
 _board_cache, _board_lock = {}, threading.Lock()
-COVERAGE_TTL = {7: 900, 30: 3600}    # seconds between background refreshes of the coverage map data
+COVERAGE_DAYS = (7, 30, "all")
+COVERAGE_TTL = {7: 900, 30: 3600, "all": 3600}    # seconds between background refreshes of the coverage map data
 COVERAGE_MAX_TILES = 20000           # squares in one response; a request can narrow with bbox
 COVERAGE_MAX_IGATES = 500
 _cov_cache = {}
@@ -465,6 +469,8 @@ def compute_coverage(days):
     rollup.catch_up(DB, pause=0.02)
     now = datetime.now(timezone.utc)
     t0 = time.time()
+    if days == "all":
+        return _compute_ever(now, t0)
     where = "day >= ? AND last > ? AND src NOT IN (SELECT src FROM stations WHERE alt > ?) AND NOT own_far(src, ig, direct, lat, lon)"
     args = ((now - timedelta(days=days)).strftime("%Y-%m-%d"), int((now - timedelta(days=days)).timestamp()), AIRBORNE_FT)
     flat = array("q")
@@ -479,7 +485,26 @@ def compute_coverage(days):
             "JOIN stations s ON s.src = g.ig WHERE s.lat IS NOT NULL AND ABS(s.lat) <= 85 AND ABS(s.lon) < 180 ORDER BY g.sq DESC, g.ig", args)]
     return {"days": days, "updated": iso(now), "history_days": history_days(days), "zoom": 16,
             "took_s": round(time.time() - t0, 2), "stations": stations, "squares": len(flat) // 6,
-            "columns": COV_COLS, "tiles": flat, "ys": flat[1::6], "igates": igates}
+            "columns": COV_COLS, "tiles": flat, "ys": flat[1::6], "have": _have(flat), "igates": igates}
+
+
+def _have(flat):
+    return {flat[i] << 16 | flat[i + 1] for i in range(0, len(flat), 6)}
+
+
+def _compute_ever(now, t0):
+    """Every square ever heard. Station counts are not kept that long, so that column is 0."""
+    flat = array("q")
+    with contextlib.closing(rollup.connect(readonly=True)) as c:
+        for r in c.execute("SELECT x, y, 0, COUNT(*), SUM(direct), MAX(last) FROM ever GROUP BY y, x ORDER BY y, x"):
+            flat.extend(r)
+        first = c.execute("SELECT MIN(first) FROM ever").fetchone()[0]
+        igates = [{"call": ig, "lat": round(lat, 4), "lon": round(lon, 4), "squares": sq, "packets": n} for ig, sq, n, lat, lon in c.execute(
+            "SELECT g.ig, g.sq, g.n, s.lat, s.lon FROM (SELECT ig, COUNT(*) sq, SUM(n) n FROM ever GROUP BY ig) g "
+            "JOIN stations s ON s.src = g.ig WHERE s.lat IS NOT NULL AND ABS(s.lat) <= 85 AND ABS(s.lon) < 180 ORDER BY g.sq DESC, g.ig")]
+    return {"days": "all", "updated": iso(now), "history_days": round((now.timestamp() - first) / 86400, 1) if first else 0,
+            "since": first, "zoom": 16, "took_s": round(time.time() - t0, 2), "stations": None, "squares": len(flat) // 6,
+            "columns": COV_COLS, "tiles": flat, "ys": flat[1::6], "have": _have(flat), "igates": igates}
 
 
 def refresh_coverage(days):
@@ -492,19 +517,20 @@ def refresh_coverage(days):
 
 def coverage_refresher():
     while True:
-        for d in BOARD_DAYS:
+        for d in COVERAGE_DAYS:
             _timed("coverage", f"{d} d", refresh_coverage, d)
             time.sleep(5)
         time.sleep(60)
 
 
 def coverage(q):
+    raw_days = q.get("days", ["7"])[0] or "7"
     try:
-        days = int((q.get("days", ["7"])[0] or "7"))
+        days = "all" if raw_days == "all" else int(raw_days)
     except ValueError:
         days = 0
-    if days not in BOARD_DAYS:
-        return 400, {"error": "days must be 7 or 30"}
+    if days not in COVERAGE_DAYS:
+        return 400, {"error": "days must be 7, 30 or all"}
     box = None
     raw = (q.get("bbox", [""])[0] or "").strip()
     if raw:
@@ -528,14 +554,31 @@ def coverage(q):
     truncated = shown > COVERAGE_MAX_TILES
     if truncated:                    # keep the squares seen by the most stations, in map order
         idx = sorted(heapq.nsmallest(COVERAGE_MAX_TILES, idx, key=lambda i: (-flat[i * 6 + 2], -flat[i * 6 + 5], i)))
-    out = {k: v for k, v in data.items() if k not in ("tiles", "ys")}
+    out = {k: v for k, v in data.items() if k not in ("tiles", "ys", "have")}
     out.update({"ready": True, "tiles": [list(flat[i * 6:i * 6 + 6]) for i in idx], "in_view": shown, "truncated": truncated})
     gates = data["igates"]
     if box:                          # first the ones in view, then the limit: otherwise only the world's busiest are ever listed
         w, s, e, n = (float(v) for v in raw.split(","))
         gates = [g for g in gates if w <= g["lon"] <= e and s <= g["lat"] <= n]
     out["igates"] = gates[:COVERAGE_MAX_IGATES]
+    since = 0 if days == "all" else int(time.time()) - days * 86400
+    out["shared_green"], out["red"] = shared.squares(since, box, data["have"])
     return 200, out
+
+
+def share_drive(raw):
+    """Body of POST /v1/drive: {"drive": random id, "squares": [[x, y, heard, day], ...]}. Anonymous: no callsign."""
+    try:
+        d = json.loads(raw)
+        drive = str(d["drive"])
+        if not shared.DRIVE_RE.match(drive):
+            raise ValueError("bad drive id")
+        squares = shared.parse_squares(d["squares"])
+    except (ValueError, KeyError, TypeError, RecursionError) as e:
+        return 400, {"error": f"bad upload: {e}"}
+    if not shared.save(drive, squares):
+        return 507, {"error": "no room for more shared squares"}
+    return 200, {"ok": True, "squares": len(squares)}
 
 
 def top_of(view, key, field, extra=None):
@@ -621,7 +664,7 @@ def nodes():
     return 200, _nodes[1]
 
 
-KNOWN_PATHS = {"/v1/health", "/v1/heard", "/v1/stats", "/v1/leaderboard", "/v1/coverage", "/v1/live", "/v1/nodes"}
+KNOWN_PATHS = {"/v1/health", "/v1/heard", "/v1/stats", "/v1/leaderboard", "/v1/coverage", "/v1/live", "/v1/nodes", "/v1/drive"}
 
 
 def parse_iso(t):
@@ -661,9 +704,36 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
-        self.send_header("Access-Control-Allow-Methods", "GET")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST")
         self.send_header("Access-Control-Max-Age", "86400")
         self.end_headers()
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        t0 = time.time()
+        self._status = 500
+        try:
+            size = int(self.headers.get("Content-Length") or -1)
+            address = self.headers.get("CF-Connecting-IP") or self.client_address[0]
+            if u.path != "/v1/drive":
+                self.reply(404, {"error": "not found"})
+            elif self.headers.get("Origin", "") not in ORIGINS and not LOCAL_RE.match(self.headers.get("Origin", "")):
+                self.reply(403, {"error": "only the app can share a drive"})
+            elif not 0 < size <= shared.MAX_BODY:
+                self.reply(413, {"error": "upload too large"})
+            elif shared.too_many(address):
+                self.reply(429, {"error": "too many uploads, try again later"})
+            else:
+                self.reply(*share_drive(self.rfile.read(size)))
+        except sqlite3.Error as e:
+            self.reply(503, {"ok": False, "error": f"database: {e}"})
+            opslog.event("api", "error", f"{u.path}: database: {e}")
+        except Exception as e:
+            self.reply(500, {"ok": False, "error": "internal error"})
+            opslog.event("api", "error", f"{u.path}: {type(e).__name__}: {e}")
+        finally:
+            if u.path == "/v1/drive":
+                opslog.request(u.path, self._status, (time.time() - t0) * 1000, None, None, None)
 
     def do_GET(self):
         u = urlparse(self.path)

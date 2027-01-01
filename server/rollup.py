@@ -8,7 +8,9 @@ packet is counted once, soon after it arrives, into three small tables in rollup
   stations  every station: first and last time heard, last position, highest altitude reported
   daily     one row per complete UTC day: packets, stations, iGates and squares (kept forever, so growth can be shown)
 
-rollup.db can be deleted at any time: hits and stations are rebuilt from the packets still kept. Python 3 standard library only.
+  ever      every square an iGate has heard anything in, kept for good (without station callsigns)
+
+Deleting rollup.db loses the squares older than the packets kept; the daily backup holds them. Python 3 standard library only.
 """
 import math
 import os
@@ -39,6 +41,11 @@ CREATE TABLE IF NOT EXISTS hits (
   last   INTEGER NOT NULL,     -- newest, epoch seconds
   lat REAL NOT NULL, lon REAL NOT NULL,   -- newest position, of a direct packet if there was one
   PRIMARY KEY (src, day, ig, x, y)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ever (   -- squares heard, kept for good: no station callsign, and older than hits can reach
+  x INTEGER NOT NULL, y INTEGER NOT NULL, ig TEXT NOT NULL,
+  n INTEGER NOT NULL, direct INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,
+  PRIMARY KEY (x, y, ig)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS stations (
   src TEXT PRIMARY KEY, first INTEGER NOT NULL, last INTEGER NOT NULL, lat REAL, lon REAL, alt INTEGER NOT NULL DEFAULT 0
@@ -150,6 +157,22 @@ def node_list():
             for call, ig, lat, lon, last in rows]
 
 
+EVER_UPSERT = ("ON CONFLICT(x, y, ig) DO UPDATE SET n=n+excluded.n, direct=direct+excluded.direct, "
+               "first=MIN(first, excluded.first), last=MAX(last, excluded.last)")
+
+
+def _fill_ever(out):
+    """Once, when the permanent squares are new: fill them from the days still kept. Must run before counting more."""
+    if out.execute("SELECT 1 FROM meta WHERE k='ever_filled'").fetchone():
+        return
+    skip_own_igate(out)
+    out.execute("INSERT INTO ever SELECT x, y, ig, SUM(n), SUM(direct), MIN(last), MAX(last) FROM hits "
+                "WHERE src NOT IN (SELECT src FROM stations WHERE alt > ?) AND NOT own_far(src, ig, direct, lat, lon) "
+                "GROUP BY x, y, ig " + EVER_UPSERT, (AIRBORNE_FT,))
+    out.execute("INSERT INTO meta VALUES ('ever_filled', '1')")
+    out.commit()
+
+
 def catch_up(packets_db, pause=0.0):
     """Count the packets that arrived since the last call. Returns how many were read. Safe to stop at any point:
     each chunk and the place reached are saved together."""
@@ -157,6 +180,7 @@ def catch_up(packets_db, pause=0.0):
     src = sqlite3.connect(f"file:{packets_db}?mode=ro", uri=True, timeout=10)
     out = connect()
     try:
+        _fill_ever(out)
         row = out.execute("SELECT v FROM meta WHERE k='last_id'").fetchone()
         last_id = int(row[0]) if row else 0
         top = src.execute("SELECT MAX(id) FROM packets").fetchone()[0] or 0
@@ -245,6 +269,15 @@ def _count(out, rows):
         "lon=CASE WHEN excluded.direct > 0 OR direct = 0 THEN excluded.lon ELSE lon END, "
         "direct=direct+excluded.direct, last=MAX(last, excluded.last)",
         [(*k, *v) for k, v in hits.items()])
+    ever = []
+    for (call, _day, ig, x, y), (n, direct, t, lat, lon) in hits.items():
+        if (station(call) or (0, 0, 0))[2] > AIRBORNE_FT:
+            continue
+        g = station(ig)
+        if direct and call.split("-")[0] == ig.split("-")[0] and g and g[0] is not None and km_between(lat, lon, g[0], g[1]) > OWN_IGATE_KM:
+            continue
+        ever.append((x, y, ig, n, direct, t, t))
+    out.executemany("INSERT INTO ever VALUES (?,?,?,?,?,?,?) " + EVER_UPSERT, ever)
 
 
 def _daily(src, out):

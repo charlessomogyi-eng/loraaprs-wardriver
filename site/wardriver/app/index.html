@@ -383,9 +383,17 @@
       <div class="field"><label for="unitSet">Distance</label><select id="unitSet"><option value="mi">Miles</option><option value="km">Kilometers</option></select></div>
       <div class="field" style="margin-bottom:0"><label for="colorSet">Colors</label><select id="colorSet"><option value="std">Green and red</option><option value="cb">Blue and orange</option></select></div>
     </div>
+    <h2>Shared map</h2>
+    <div class="card">
+      <div class="field"><label for="pastSet">Past squares</label><select id="pastSet"><option value="on">Show</option><option value="off">Hide</option></select></div>
+      <p class="note" style="margin:0 0 12px">Faint squares under your drive: where LoRa APRS was heard before (green), and where drivers who share were not heard (red). Zoom in to see them.</p>
+      <div class="field"><label for="shareSet">Share my squares</label><select id="shareSet"><option value="off">Off</option><option value="on">On</option></select></div>
+      <p class="note" style="margin:0">When this is on, the green and red squares of your drives are added to the shared map by themselves. It is anonymous: only the square, heard or not heard, and the day. No callsign, no route, no time. Squares within about 1.5 km (1 mile) of where any drive saved on this phone began or ended are left out, and so are drives with fewer than 10 beacons.</p>
+      <p class="note" id="shareInfo" style="margin:8px 0 0"></p>
+    </div>
     <h2>Privacy</h2>
     <div class="card note">
-      APRS is public. Every beacon your tracker sends carries its position, and any iGate that hears it puts it on the internet, where sites such as aprs.fi show it. This page does not upload your drive: it stays on this phone until you export it. To show which iGates heard you, the page asks our server about your tracker's callsign, and the server keeps a short usage log of callsign, first and last time seen and a request count, and for 14 days a troubleshooting log of each request (time, the callsign asked about and how many packets came back). It does not store your position or your IP address.
+      APRS is public. Every beacon your tracker sends carries its position, and any iGate that hears it puts it on the internet, where sites such as aprs.fi show it. Your drive stays on this phone until you export it. Only if you turn on <b>Share my squares</b> above are its squares sent to our server, without your callsign, route or times. To show which iGates heard you, the page asks our server about your tracker's callsign, and the server keeps a short usage log of callsign, first and last time seen and a request count, and for 14 days a troubleshooting log of each request (time, the callsign asked about and how many packets came back). It does not store your IP address, or your position in those logs. While past squares are shown, the page also asks for the squares in the area of the map you are looking at; that area is not stored.
     </div>
     <h2>About</h2>
     <div class="card note">
@@ -772,6 +780,26 @@ function compareDrives(a, b, ref, edges, gate, maxAcc = 100) {
 // "ask" is set on a new beacon and removed once the server has been asked about it after the answer window. Until then "not heard" is not known:
 // with no data connection an iGate may well have heard it, so it stays pending and is never shown as red.
 function beaconResult(e) { return (e.heard === true || (e.igates && e.igates.length)) ? 'heard' : e.heard === false && !e.ask ? 'missed' : 'pending'; }
+// The squares of a drive that may be shared: [x, y, heard 0 or 1, day in epoch seconds]. Anything whose square is within SHARE_TRIM_KM
+// of a place where a drive on this phone began or ended is left out, so that a home is not pointed at. Beacons still waiting are left out.
+const SHARE_TRIM_KM = 1.5, SHARE_MIN_BEACONS = 10;
+function driveEnds(sess, maxAcc = 100) {
+  const l = sess.events.map(e => evLoc(e, maxAcc)).filter(Boolean);
+  return l.length ? [l[0], l[l.length - 1]] : [];
+}
+function squaresToShare(sess, ends, maxAcc = 100) {
+  const out = new Map(); let n = 0;
+  for (const e of sess.events) {
+    const l = e.kind === 'tx' ? evLoc(e, maxAcc) : null, res = l && beaconResult(e);
+    if (!l || res === 'pending') continue;
+    n++;
+    const key = cellOf(l.lat, l.lon), b = cellBounds(key), mid = { lat: (b.north + b.south) / 2, lon: (b.west + b.east) / 2 };
+    if (ends.some(p => kmBetween(p, mid) < SHARE_TRIM_KM || kmBetween(p, l) < SHARE_TRIM_KM)) continue;
+    const [, x, y] = key.split('/').map(Number), day = Math.floor(e.t / 86400000) * 86400, old = out.get(key);
+    out.set(key, [x, y, Math.max(res === 'heard' ? 1 : 0, old ? old[2] : 0), Math.max(day, old ? old[3] : 0)]);
+  }
+  return n < SHARE_MIN_BEACONS ? [] : [...out.values()].slice(0, 3000);
+}
 function csvCell(v) {
   if (v == null) return '';
   let t = String(v);
@@ -934,12 +962,12 @@ function linkBarState(want, connected, trying) {
   return { show: true, level: 'bad', text: `Not recording: the tracker has been disconnected since ${hhmm}. Tap here to reconnect.` };
 }
 
-if (typeof module !== 'undefined') module.exports = { driveUrl, nearestNodes, matchHearings, kmBetween, directHearers, driveStats, compareDrives, followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+if (typeof module !== 'undefined') module.exports = { driveEnds, squaresToShare, driveUrl, nearestNodes, matchHearings, kmBetween, directHearers, driveStats, compareDrives, followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2026-12-27';
+const APP_VERSION = 'beta 2027-01-01';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -984,7 +1012,7 @@ setInterval(() => { if (diagDirty) { diagDirty = false; store.set(DIAG_KEY, diag
 // Bluetooth connection changes are kept next to the events (not among them) so a gap in the log can be explained.
 function logLink(state, detail) { dlog('link', detail ? state + ': ' + detail : state); (session.links = session.links || []).push(detail ? { t: Date.now(), state, detail } : { t: Date.now(), state }); saveSession(); }
 
-let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true, colors: 'std', units: /^en-(US|GB)/i.test(navigator.language || '') ? 'mi' : 'km' }, store.get(SET_KEY, {}));
+let settings = Object.assign({ win: 45, acc: 100, beep: 'on', style: 'dark', legend: true, colors: 'std', past: 'on', share: 'off', shareFrom: 0, units: /^en-(US|GB)/i.test(navigator.language || '') ? 'mi' : 'km' }, store.get(SET_KEY, {}));
 let session = store.get(CUR_KEY, null);
 let drives = store.get(HIST_KEY, []);
 let view = null;            // { session, label, cutoff } when looking at a saved drive
@@ -1458,6 +1486,7 @@ $('backLive').onclick = closeView;
 $('bKeep').onclick = () => {
   const s = view && view.session; if (!s) return;
   if (!s.id || drives.some(d => d.id === s.id)) s.id = newId();
+  s.noShare = true;                                             // from a file or the demo: may be someone else's, or made up
   if (!s.started) s.started = s.events[0].t ? new Date(s.events[0].t).toISOString() : new Date().toISOString();
   drives.push(s); drives.sort((a, b) => String(a.started).localeCompare(String(b.started)));
   if (!store.set(HIST_KEY, drives)) { drives = drives.filter(d => d !== s); toast('No room to save this drive. In History, export and delete an old drive, then try again.'); return; }
@@ -1499,7 +1528,7 @@ const resultColor = prop => ['match', ['get', prop], 'heard', pal()[0], 'missed'
 function applyColors() {
   for (const [i, v] of ['--green', '--red', '--wait'].entries()) document.documentElement.style.setProperty(v, pal()[i]);
   if (map && mapReady && map.getLayer('cells-fill')) {
-    map.setPaintProperty('cells-fill', 'fill-color', resultColor('state')); map.setPaintProperty('cells-line', 'line-color', resultColor('state')); map.setPaintProperty('beacons', 'circle-color', resultColor('res'));
+    map.setPaintProperty('cells-fill', 'fill-color', resultColor('state')); map.setPaintProperty('cells-line', 'line-color', resultColor('state')); map.setPaintProperty('past-fill', 'fill-color', resultColor('state')); map.setPaintProperty('past-line', 'line-color', resultColor('state')); map.setPaintProperty('beacons', 'circle-color', resultColor('res'));
   }
 }
 function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
@@ -1521,7 +1550,7 @@ function initMap() {
   });
   // A finger on the map turns following off (so you can look around), and it comes back by itself while you drive.
   map.on('dragstart', e => { if (e.originalEvent) { lastTouch = Date.now(); setFollow(false, 'map moved by hand'); } });
-  map.on('moveend', e => { if (e.originalEvent) lastTouch = Date.now(); });
+  map.on('moveend', e => { if (e.originalEvent) lastTouch = Date.now(); if (!pastTimer) pastTimer = setTimeout(() => { pastTimer = null; loadPast(); }, 1500); });
   for (const n of ['touchstart', 'touchmove']) map.on(n, () => { lastTouch = Date.now(); });
   map.on('zoomstart', e => { if (e.originalEvent) { lastTouch = Date.now(); userZoomAt = Date.now(); } });
   map.on('click', 'cells-fill', e => {
@@ -1529,6 +1558,11 @@ function initMap() {
     const byTxt = Object.keys(by).length ? 'Heard by ' + Object.entries(by).map(([k, v]) => `${esc(k)} (${v})`).join(', ') : 'Nobody reported hearing it';
     showPopup(e.lngLat, `<b>${p.beacons} beacon${p.beacons == 1 ? '' : 's'} here</b><br>${p.heard} heard · ${p.missed} not heard${p.pending > 0 ? ' · ' + p.pending + ' waiting' : ''}<br><span style="color:var(--dim)">${byTxt}</span>`);
     const g = e.features[0].geometry.coordinates[0]; drawLinks({ lon: (g[0][0] + g[2][0]) / 2, lat: (g[0][1] + g[2][1]) / 2 }, Object.keys(by).map(k => k.replace(' (iGate)', '')));
+  });
+  map.on('click', 'past-fill', e => {
+    if (map.queryRenderedFeatures(e.point, { layers: ['cells-fill', 'beacons'] }).length) return;       // the drive on top comes first
+    const p = e.features[0].properties;
+    showPopup(e.lngLat, `<b>Past square</b><br>${p.state === 'heard' ? 'Heard here before' : 'A driver was not heard here'}<br><span style="color:var(--dim)">Last: ${new Date(p.last * 1000).toLocaleDateString(undefined, { timeZone: 'UTC' })}</span>`);
   });
   map.on('click', 'beacons', e => {
     const p = e.features[0].properties;
@@ -1554,6 +1588,9 @@ function showPopup(ll, html) {
   const mine = popup; popup.on('close', () => { if (popup === mine && map.getSource('links')) map.getSource('links').setData(emptyFC()); });
 }
 function addLayers() {
+  map.addSource('past', { type: 'geojson', data: pastFC() });
+  map.addLayer({ id: 'past-fill', type: 'fill', source: 'past', paint: { 'fill-color': resultColor('state'), 'fill-opacity': 0.22 } });
+  map.addLayer({ id: 'past-line', type: 'line', source: 'past', paint: { 'line-color': resultColor('state'), 'line-width': 0.8, 'line-opacity': 0.4 } });
   map.addSource('cells', { type: 'geojson', data: emptyFC() });
   map.addSource('track', { type: 'geojson', data: emptyFC() });
   map.addSource('beacons', { type: 'geojson', data: emptyFC() });
@@ -1568,6 +1605,36 @@ function addLayers() {
     'circle-stroke-color': '#131211', 'circle-stroke-width': 1.5 } });
   mapReady = true;
   renderMap(shown());
+  loadPast();
+}
+// ---------- past squares: what the shared map already knows about this area, drawn faintly under the drive ----------
+const PAST_ZOOM = 8, PAST_MS = 1800000;
+let past = null, pastBusy = false, pastTimer = null;             // past: { box, at, list: [[x, y, state, day], ...] }
+function pastFC() {
+  if (!past || settings.past === 'off') return emptyFC();
+  return { type: 'FeatureCollection', features: past.list.map(([x, y, state, last]) => {
+    const b = cellBounds(CELL_ZOOM + '/' + x + '/' + y);
+    return { type: 'Feature', properties: { state, last }, geometry: { type: 'Polygon', coordinates: [[[b.west, b.south], [b.east, b.south], [b.east, b.north], [b.west, b.north], [b.west, b.south]]] } };
+  }) };
+}
+function drawPast() { if (map && mapReady && map.getSource('past')) map.getSource('past').setData(pastFC()); }
+async function loadPast() {
+  if (!map || !mapReady || settings.past === 'off' || pastBusy || map.getZoom() < PAST_ZOOM || document.hidden) return;
+  const b = map.getBounds(), w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
+  if (past && Date.now() - past.at < PAST_MS && past.box[0] <= w && past.box[1] <= s && past.box[2] >= e && past.box[3] >= n) return;
+  const dx = (e - w) / 2, dy = (n - s) / 2;                       // ask for more than is in view, so that following a drive needs few requests
+  const box = [Math.max(-180, w - dx), Math.max(-85, s - dy), Math.min(180, e + dx), Math.min(85, n + dy)];
+  if (box[0] >= box[2] || box[1] >= box[3]) return;
+  pastBusy = true;
+  try {
+    const r = await api('/v1/coverage?days=all&bbox=' + box.map(v => v.toFixed(2)).join(','));
+    if (r.ok && r.body.ready) {
+      const pick = (rows, state, day) => (rows || []).map(q => [q[0], q[1], state, q[day]]);
+      past = { box, at: Date.now(), list: [...pick(r.body.red, 'missed', 2), ...pick(r.body.shared_green, 'heard', 2), ...pick(r.body.tiles, 'heard', 5)] };
+      drawPast();
+    }
+  } catch (err) {}                                                // no signal: the drive itself does not need this
+  pastBusy = false;
 }
 function renderMap(ev) {
   if (!map || !mapReady || !map.getSource('cells')) return;
@@ -1875,6 +1942,60 @@ let installAsk = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; $('installCard').style.display = ''; });
 addEventListener('appinstalled', () => { installAsk = null; $('installCard').style.display = 'none'; dlog('installed'); });
 $('bInstall').onclick = () => { if (installAsk) installAsk.prompt(); };
+$('pastSet').value = settings.past; $('shareSet').value = settings.share;
+$('pastSet').onchange = () => { settings.past = $('pastSet').value; saveSettings(); drawPast(); loadPast(); };
+// ---------- sharing squares (off until the driver turns it on) ----------
+// SHARE_KEY remembers the random id each drive was shared under, apart from the drive itself, so that shared squares can still be
+// taken back after the drive was deleted from the phone. It is never exported.
+const SHARE_KEY = 'lora-wardrive-shares-v1', SHARE_IDLE_MS = 600000;
+let shares = store.get(SHARE_KEY, {}), shareBusy = false;
+const randomId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+function shareInfo() {
+  const n = Object.values(shares).filter(s => s.sig && !s.gone).length, wait = Object.values(shares).filter(s => s.gone).length;
+  $('shareInfo').textContent = wait ? 'Removing your shared squares. This finishes when the server can be reached.' : n ? `${n} drive${n === 1 ? '' : 's'} shared from this phone.` : settings.share === 'on' ? 'Nothing shared yet. A drive is shared about 10 minutes after its last beacon.' : '';
+}
+async function postSquares(drive, squares) {                      // text/plain, so the browser needs no extra request first
+  const r = await fetch(API_BASE + '/v1/drive', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ drive, squares }), signal: AbortSignal.timeout(15000) });
+  if (!r.ok) dlog('share', { s: r.status, n: squares.length });
+  return r.ok;
+}
+async function syncShares() {
+  if (shareBusy || (settings.share !== 'on' && !Object.values(shares).some(s => s.gone))) return;
+  shareBusy = true;
+  try {
+    for (const [id, s] of Object.entries(shares)) if (s.gone) {
+      if (!await postSquares(s.drive, [])) return;
+      delete shares[id]; store.set(SHARE_KEY, shares);
+    }
+    if (settings.share !== 'on') return;
+    const ends = [session, ...drives].flatMap(s => driveEnds(s, settings.acc));
+    for (const s of [...drives, session]) {
+      const last = s.events.length ? s.events[s.events.length - 1].t : 0;
+      if (!last || s.noShare || last < settings.shareFrom || (s === session && Date.now() - last < SHARE_IDLE_MS)) continue;
+      const sq = squaresToShare(s, ends, settings.acc), old = shares[s.id], sig = JSON.stringify(sq);
+      if (old ? old.sig === sig : !sq.length) continue;
+      const rec = old || { drive: randomId() };
+      shares[s.id] = rec; store.set(SHARE_KEY, shares);            // remember the id first: an answer lost on the way must not leave squares nobody can remove
+      if (!await postSquares(rec.drive, sq)) return;
+      if (settings.share !== 'on') return;                         // turned off meanwhile
+      rec.sig = sig; store.set(SHARE_KEY, shares); dlog('shared', { n: sq.length });
+    }
+  } catch (e) { dlog('share', { err: String((e && e.name) || e).slice(0, 40) }); }
+  finally { shareBusy = false; shareInfo(); }
+}
+$('shareSet').onchange = () => {
+  settings.share = $('shareSet').value;
+  if (settings.share === 'on') {
+    settings.shareFrom = Date.now();
+    const n = drives.filter(s => !s.noShare && s.events.length).length;
+    if (n && confirm(`Also share the squares of the ${n} drive${n === 1 ? '' : 's'} already saved on this phone? Cancel shares only drives from now on.`)) settings.shareFrom = 0;
+  } else if (Object.keys(shares).length && confirm('Also remove the squares you already shared from the map? Cancel leaves them there.')) {
+    for (const s of Object.values(shares)) s.gone = true;
+    store.set(SHARE_KEY, shares);
+  }
+  saveSettings(); shareInfo(); syncShares();
+};
+shareInfo(); setTimeout(syncShares, 20000); setInterval(syncShares, 300000);
 $('bWipe').onclick = () => {
   if (!confirm('Delete the current drive and every saved drive on this phone? Export anything you want to keep first.')) return;
   drives = []; store.set(HIST_KEY, drives); session = newSession(); saveSession(); closeView(); render(); renderHistory();

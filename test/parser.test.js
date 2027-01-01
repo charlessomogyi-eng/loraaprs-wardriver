@@ -406,4 +406,22 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.deepStrictEqual(c.nearestNodes(undefined, { lat: 0, lon: 0 }, 5), []);
 }
 
+
+// --- squares for sharing: ends of every drive trimmed, green wins, waiting beacons and short drives left out ---
+{
+  const ev = (k, heard) => ({ kind: 'tx', t: Date.UTC(2027, 0, 1, 12, k), heard, fix: { lat: 45 + k * 0.01, lon: -100, acc: 5, age: 0 } });
+  const s = { events: [] }; for (let k = 0; k < 14; k++) s.events.push(ev(k, k % 2 === 0));
+  const ends = c.driveEnds(s), sq = c.squaresToShare(s, ends);
+  assert.strictEqual(ends.length, 2);
+  assert(sq.length >= 8 && sq.length < 14);
+  for (const [x, y, h, day] of sq) {
+    const b = c.cellBounds(`16/${x}/${y}`), mid = { lat: (b.north + b.south) / 2, lon: (b.west + b.east) / 2 };
+    assert(ends.every(p => c.kmBetween(p, mid) >= 1.5)); assert(h === 0 || h === 1); assert.strictEqual(day % 86400, 0);
+  }
+  assert(sq.some(q => q[2] === 0) && sq.some(q => q[2] === 1));
+  const home = { lat: 45.06, lon: -100 };
+  assert(c.squaresToShare(s, [...ends, home]).length < sq.length);
+  s.events.push(ev(3, true)); assert(c.squaresToShare(s, ends).filter(q => q[2]).length === sq.filter(q => q[2]).length + 1);
+  assert.deepStrictEqual(c.squaresToShare({ events: s.events.slice(0, 9) }, []), []);
+}
 console.log('all parser tests passed');

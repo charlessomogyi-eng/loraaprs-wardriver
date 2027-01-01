@@ -13,7 +13,7 @@ import sqlite3
 import sys
 
 DATA = os.path.dirname(os.environ.get("WARDRIVER_DB", "/var/lib/loraaprs-wardriver/packets.db")) or "."
-NAMES = ("usage.db", "packets.db", "rollup.db", "signals.db")
+NAMES = ("usage.db", "packets.db", "rollup.db", "signals.db", "drives.db")
 
 
 def copy(src, dest):
