@@ -45,6 +45,8 @@ try:
     assert call("/v1/drive", body) == (200, {"ok": True, "squares": 3})
     b = call("/v1/coverage?days=all")[1]
     assert [r[:2] for r in b["red"]] == [[x + 1, y]] and [r[:2] for r in b["shared_green"]] == [[x + 2, y]], b   # green wins
+    a = call("/v1/coverage?days=all&src=app")[1]                      # only what drivers shared, even where APRS-IS is green
+    assert a["tiles"] == [] and [r[:2] for r in a["red"]] == [[x, y], [x + 1, y]], a
     assert call("/v1/drive", {**body, "drive": "b" * 24, "squares": [[x + 1, y, 1, t]]})[0] == 200
     assert [x + 1, y] not in [r[:2] for r in call("/v1/coverage?days=7")[1]["red"]]   # heard later: no longer red
     for bad in ([[x, y, 2, t]], [[x, y, 0]], [[-1, y, 0, t]], [[x, y, 0, 5]], "no", [[x, y, 0, t]] * 3001):

@@ -17,7 +17,8 @@ Listens on 127.0.0.1 only; the public reaches it through a Cloudflare Tunnel
   GET /v1/coverage?days=7&bbox=W,S,E,N
                                     map squares (zoom 16) where an iGate heard a station on RF, over the last 7 or 30
                                     days (or days=all: since records began), the iGates that did the hearing, and the squares app
-                                    users shared (shared_green, red); bbox is optional
+                                    users shared (shared_green, red); bbox is optional.
+                                    With src=app only the shared squares are returned, as both maps do
   GET /v1/live?since=N              every station heard with a position in the last 24 hours, for the live map; with since
                                     (the "next" of the last answer) only the stations heard after that
 """
@@ -562,7 +563,10 @@ def coverage(q):
         gates = [g for g in gates if w <= g["lon"] <= e and s <= g["lat"] <= n]
     out["igates"] = gates[:COVERAGE_MAX_IGATES]
     since = 0 if days == "all" else int(time.time()) - days * 86400
-    out["shared_green"], out["red"] = shared.squares(since, box, data["have"])
+    app_only = q.get("src", [""])[0] == "app"          # what both maps ask for: only what app drivers shared
+    if app_only:
+        out.update({"tiles": [], "in_view": 0, "truncated": False})
+    out["shared_green"], out["red"] = shared.squares(since, box, set() if app_only else data["have"])
     return 200, out
 
 

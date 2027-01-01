@@ -330,7 +330,7 @@
       <span class="note" id="stWhen" style="margin-left:auto">—</span>
     </div>
     <div class="note" id="stMsg" style="margin-bottom:10px">LoRa APRS traffic seen on APRS-IS by our server (packets with an APL… destination, worldwide).</div>
-    <div class="note" style="margin-bottom:10px"><a id="covLink" href="/wardriver/coverage/" target="_blank" rel="noopener">Community coverage map (beta)</a>: where stations have been heard by iGates, from what APRS-IS shows. Opens in a new tab.</div>
+    <div class="note" style="margin-bottom:10px"><a id="covLink" href="/wardriver/coverage/" target="_blank" rel="noopener">Community coverage map (beta)</a>: green and red squares shared by Wardriver drivers. Opens in a new tab.</div>
     <div id="stBody"></div>
   </div></section>
 
@@ -386,7 +386,7 @@
     <h2>Shared map</h2>
     <div class="card">
       <div class="field"><label for="pastSet">Past squares</label><select id="pastSet"><option value="on">Show</option><option value="off">Hide</option></select></div>
-      <p class="note" style="margin:0 0 12px">Faint squares under your drive: where LoRa APRS was heard before (green), and where drivers who share were not heard (red). Zoom in to see them.</p>
+      <p class="note" style="margin:0 0 12px">Faint squares under your drive: where drivers who share, you included, were heard (green) and not heard (red). Only drives made with this app. Zoom in to see them.</p>
       <div class="field"><label for="shareSet">Share my squares</label><select id="shareSet"><option value="off">Off</option><option value="on">On</option></select></div>
       <p class="note" style="margin:0">When this is on, the green and red squares of your drives are added to the shared map by themselves. It is anonymous: only the square, heard or not heard, and the day. No callsign, no route, no time. Squares within about 1.5 km (1 mile) of where any drive saved on this phone began or ended are left out, and so are drives with fewer than 10 beacons.</p>
       <p class="note" id="shareInfo" style="margin:8px 0 0"></p>
@@ -967,7 +967,7 @@ if (typeof module !== 'undefined') module.exports = { driveEnds, squaresToShare,
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2027-01-01';
+const APP_VERSION = 'beta 2027-01-01b';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1562,7 +1562,7 @@ function initMap() {
   map.on('click', 'past-fill', e => {
     if (map.queryRenderedFeatures(e.point, { layers: ['cells-fill', 'beacons'] }).length) return;       // the drive on top comes first
     const p = e.features[0].properties;
-    showPopup(e.lngLat, `<b>Past square</b><br>${p.state === 'heard' ? 'Heard here before' : 'A driver was not heard here'}<br><span style="color:var(--dim)">Last: ${new Date(p.last * 1000).toLocaleDateString(undefined, { timeZone: 'UTC' })}</span>`);
+    showPopup(e.lngLat, `<b>Past square</b><br>${p.state === 'heard' ? 'A driver was heard here' : 'A driver was not heard here'}<br><span style="color:var(--dim)">Last: ${new Date(p.last * 1000).toLocaleDateString(undefined, { timeZone: 'UTC' })}</span>`);
   });
   map.on('click', 'beacons', e => {
     const p = e.features[0].properties;
@@ -1607,7 +1607,7 @@ function addLayers() {
   renderMap(shown());
   loadPast();
 }
-// ---------- past squares: what the shared map already knows about this area, drawn faintly under the drive ----------
+// ---------- past squares: what app drivers have shared about this area, drawn faintly under the drive ----------
 const PAST_ZOOM = 8, PAST_MS = 1800000;
 let past = null, pastBusy = false, pastTimer = null;             // past: { box, at, list: [[x, y, state, day], ...] }
 function pastFC() {
@@ -1627,10 +1627,10 @@ async function loadPast() {
   if (box[0] >= box[2] || box[1] >= box[3]) return;
   pastBusy = true;
   try {
-    const r = await api('/v1/coverage?days=all&bbox=' + box.map(v => v.toFixed(2)).join(','));
+    const r = await api('/v1/coverage?days=all&src=app&bbox=' + box.map(v => v.toFixed(2)).join(','));
     if (r.ok && r.body.ready) {
       const pick = (rows, state, day) => (rows || []).map(q => [q[0], q[1], state, q[day]]);
-      past = { box, at: Date.now(), list: [...pick(r.body.red, 'missed', 2), ...pick(r.body.shared_green, 'heard', 2), ...pick(r.body.tiles, 'heard', 5)] };
+      past = { box, at: Date.now(), list: [...pick(r.body.red, 'missed', 2), ...pick(r.body.shared_green, 'heard', 2)] };
       drawPast();
     }
   } catch (err) {}                                                // no signal: the drive itself does not need this

@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#131211">
 <title>LoRa APRS coverage map (beta) · loraaprs.io</title>
-<meta name="description" content="Where LoRa APRS stations have been heard on RF by an iGate, drawn from what APRS-IS shows. Free, no sign-in. Beta.">
+<meta name="description" content="Where LoRa APRS Wardriver drivers were heard and not heard. Free, no sign-in. Beta.">
 <link rel="canonical" href="https://loraaprs.io/wardriver/coverage/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="loraaprs.io">
 <meta property="og:title" content="LoRa APRS coverage map (beta)">
-<meta property="og:description" content="Where LoRa APRS stations have been heard on RF by an iGate, from what APRS-IS shows.">
+<meta property="og:description" content="Where LoRa APRS Wardriver drivers were heard and not heard.">
 <meta property="og:url" content="https://loraaprs.io/wardriver/coverage/">
 <meta property="og:image" content="https://loraaprs.io/wardriver/og.png">
 <meta property="og:image:width" content="1200">
@@ -63,7 +63,7 @@
 </style>
 </head>
 <body>
-<a class="beta" href="/wardriver/">BETA: built from what APRS-IS shows and what drivers share. Feedback welcome.</a>
+<a class="beta" href="/wardriver/">BETA: squares shared by Wardriver drivers. Feedback welcome.</a>
 <header>
   <a class="back" href="/wardriver/">&lsaquo; Wardriver</a>
   <h1>LoRa APRS coverage map</h1>
@@ -80,10 +80,10 @@
   <div id="status" aria-live="polite"></div>
   <details class="card" open id="legend">
     <summary>What am I looking at?</summary>
-    <p><span class="sw" style="background:#4fb06d66"></span>A square (about 600 m) where an iGate heard a LoRa APRS station on RF and put it on APRS-IS with a position. In the 7 and 30 day views, a stronger green means more stations were heard there. Green also marks squares where a driver who shares was heard.</p>
-    <p><span class="sw" style="background:#d9534f55;border-color:#d9534f"></span>A driver who shares sent a beacon here and it was not heard. If anyone is heard in a square, it turns green.</p>
-    <p><span class="sw" style="background:var(--blue);border-color:#fff;border-radius:50%"></span>An iGate, at the position it beacons. Tap one for its numbers and driving directions.</p>
-    <p><b>No square does not mean no coverage.</b> It only means nothing was reported there. Red means one test was not heard, which can also be a weak tracker or antenna. Shared squares are anonymous. To add yours, turn on Share my squares in the app's Settings.</p>
+    <p><span class="sw" style="background:#4fb06d66"></span>A square (about 600 m) where a driver using Wardriver sent a beacon and was heard.</p>
+    <p><span class="sw" style="background:#d9534f55;border-color:#d9534f"></span>A driver sent a beacon here and it was not heard. If any shared drive was heard in a square, it turns green.</p>
+    <p><span class="sw" style="background:var(--blue);border-color:#fff;border-radius:50%"></span>An iGate, at the position it beacons. Tap one for driving directions.</p>
+    <p><b>No square means nobody has shared a test there.</b> Red means one test was not heard, which can also be a weak tracker or antenna. Shared squares are anonymous. To add yours, turn on Share my squares in the app's Settings.</p>
   </details>
   <div id="nomap"><div><p><b>The map could not load.</b></p><p>It needs a connection to the map library. Reload the page, or try again in a minute.</p></div></div>
 </div>
@@ -94,7 +94,6 @@ const API_BASE = 'https://api.loraaprs.io';
 const DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const $ = id => document.getElementById(id);
 const Z = 1 << 16;
-const SQUARE_FILL = ['step', ['get', 'n'], 0.3, 2, 0.5, 4, 0.75];
 
 let map = null, showRed = true, days = 'all', data = null, showIg = true, popup = null, moveTimer = null, fetchedBox = null, seq = 0, fitted = false;
 
@@ -109,7 +108,7 @@ function squaresFC(tiles) {
 }
 function igatesFC(list) {
   return { type: 'FeatureCollection', features: list.map(g => ({ type: 'Feature',
-    properties: { call: g.call, squares: g.squares, packets: g.packets }, geometry: { type: 'Point', coordinates: [g.lon, g.lat] } })) };
+    properties: { call: g.call }, geometry: { type: 'Point', coordinates: [g.lon, g.lat] } })) };
 }
 function sharedFC(d) {                                 // squares shared by app users: [x, y, day]
   const f = (rows, heard) => squaresFC((rows || []).map(r => [r[0], r[1], 0, 0, 0, r[2]])).features.map(q => { q.properties.heard = heard; return q; });
@@ -146,8 +145,7 @@ function showPopup(ll, nodes) {
 }
 
 function draw() {
-  if (!map || !map.getSource('squares')) return;
-  map.getSource('squares').setData(data && data.ready ? squaresFC(data.tiles) : emptyFC());
+  if (!map || !map.getSource('shared')) return;
   map.getSource('shared').setData(data && data.ready ? sharedFC(data) : emptyFC());
   map.getSource('igates').setData(data && data.ready && showIg ? igatesFC(data.igates) : emptyFC());
 }
@@ -156,23 +154,16 @@ function describe(d) {
   const lines = [];
   if (!d) return lines;
   if (!d.ready) { lines.push({ text: 'The server is still working out the first map. Try again in a few minutes.', warn: true }); return lines; }
-  const all = d.days === 'all';
-  if (!d.squares) {
-    lines.push({ text: all ? 'No squares yet.' : 'No squares yet for the last ' + d.days + ' days.', warn: true });
-    return lines;
-  }
-  const upd = new Date(d.updated);
-  let t = (all ? 'Since ' + new Date(d.since * 1000).toLocaleDateString() : 'Last ' + d.days + ' days') + ': ' + plural(d.squares, 'green square', 'green squares') + ', ' + (all ? '' : plural(d.stations, 'station', 'stations') + ', ')
-        + plural(d.igates.length, 'iGate', 'iGates') + '. Updated ' + upd.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
-  if (!all && d.history_days < d.days) t += ' The server has only ' + d.history_days + ' days of history so far.';
-  lines.push({ text: t });
-  if (d.truncated) lines.push({ text: 'Showing the ' + d.tiles.length.toLocaleString() + ' busiest of ' + d.in_view.toLocaleString() + ' squares in view. Zoom in to see the rest.', warn: true });
+  const all = d.days === 'all', green = (d.shared_green || []).length, red = (d.red || []).length;
+  const period = all ? 'All time' : 'Last ' + d.days + ' days';
+  if (!green && !red) lines.push({ text: period + ': no shared squares here yet.', warn: true });
+  else lines.push({ text: period + ': ' + plural(green, 'green square', 'green squares') + ', ' + plural(red, 'red square', 'red squares') + (fetchedBox ? ' in this area.' : '.') });
   return lines;
 }
 
 async function load(bbox) {
   const my = ++seq;
-  let url = API_BASE + '/v1/coverage?days=' + days;
+  let url = API_BASE + '/v1/coverage?src=app&days=' + days;
   if (bbox) url += '&bbox=' + bbox.map(v => v.toFixed(4)).join(',');
   try {
     const r = await fetch(url);
@@ -182,15 +173,17 @@ async function load(bbox) {
     if (my !== seq) return;                            // a newer request is in flight
     data = d; fetchedBox = bbox;
     draw(); say(describe(d));
-    if (!bbox && !fitted && d.ready && d.tiles.length) { fitTo(d); fitted = true; }
+    if (!bbox && !fitted && d.ready) { fitTo(d); fitted = true; }
   } catch (e) {
     if (my !== seq) return;
     say([{ text: 'Could not reach the server (' + e.message + '). Try again in a minute.', warn: true }]);
   }
 }
 
-function fitTo(d) {
-  const pts = d.tiles.map(r => [tileLon(r[0] + 0.5), tileLat(r[1] + 0.5)]).concat(d.igates.map(g => [g.lon, g.lat]));
+function fitTo(d) {                                    // to the shared squares; to the iGates while there are none
+  const sq = (d.shared_green || []).concat(d.red || []);
+  const pts = sq.length ? sq.map(r => [tileLon(r[0] + 0.5), tileLat(r[1] + 0.5)]) : d.igates.map(g => [g.lon, g.lat]);
+  if (!pts.length) return;
   const b = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
   map.fitBounds(b, { padding: 50, maxZoom: 12, duration: 0 });
 }
@@ -213,36 +206,25 @@ function onMove() {                                    // a complete answer need
 }
 
 function addLayers() {
-  map.addSource('squares', { type: 'geojson', data: emptyFC() });
   map.addSource('shared', { type: 'geojson', data: emptyFC() });
   const color = ['case', ['==', ['get', 'heard'], 1], '#4fb06d', '#d9534f'];
   map.addLayer({ id: 'sh-fill', type: 'fill', source: 'shared', paint: { 'fill-color': color, 'fill-opacity': 0.35 } });
   map.addLayer({ id: 'sh-line', type: 'line', source: 'shared', paint: { 'line-color': color, 'line-width': 1, 'line-opacity': 0.7 } });
   map.addSource('igates', { type: 'geojson', data: emptyFC() });
-  map.addLayer({ id: 'sq-fill', type: 'fill', source: 'squares', paint: { 'fill-color': '#4fb06d', 'fill-opacity': SQUARE_FILL } });
-  map.addLayer({ id: 'sq-line', type: 'line', source: 'squares', paint: { 'line-color': '#4fb06d', 'line-width': 1, 'line-opacity': 0.8 } });
   map.addLayer({ id: 'ig', type: 'circle', source: 'igates', paint: {
     'circle-radius': 7, 'circle-color': '#5aa3e0', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
   map.on('click', e => {
     const hit = map.queryRenderedFeatures(e.point, { layers: ['ig'] })[0];
     if (hit) {
       const p = hit.properties;
-      showPopup(hit.geometry.coordinates, [el('b', p.call), el('div', 'Heard stations on RF in ' + plural(+p.squares, 'square', 'squares') + ' (' + plural(+p.packets, 'packet', 'packets') + ') in this period.'), driveLink(hit.geometry.coordinates), el('div', DRIVE_WARN)]);
-      return;
-    }
-    const sq = map.queryRenderedFeatures(e.point, { layers: ['sq-fill'] })[0];
-    if (sq) {
-      const p = sq.properties;
-      showPopup(e.lngLat, [el('div', (+p.n ? plural(+p.n, 'station', 'stations') + ' heard' : 'Heard') + ' here by ' + plural(+p.g, 'iGate', 'iGates') + '.'),
-                           el('div', +p.d + ' of the packets were heard by an iGate directly, with no digipeater between.'),
-                           el('div', 'Last heard ' + ago(+p.last) + '.')]);
+      showPopup(hit.geometry.coordinates, [el('b', p.call), el('div', 'LoRa APRS iGate'), driveLink(hit.geometry.coordinates), el('div', DRIVE_WARN)]);
       return;
     }
     const sh = map.queryRenderedFeatures(e.point, { layers: ['sh-fill'] })[0];
     if (sh) showPopup(e.lngLat, [el('div', +sh.properties.heard ? 'A driver was heard here.' : 'A driver was not heard here.'),
                                  el('div', 'Last: ' + new Date(+sh.properties.last * 1000).toLocaleDateString(undefined, { timeZone: 'UTC' }) + '. Shared from the app.')]);
   });
-  for (const l of ['ig', 'sq-fill', 'sh-fill']) {
+  for (const l of ['ig', 'sh-fill']) {
     map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
   }
