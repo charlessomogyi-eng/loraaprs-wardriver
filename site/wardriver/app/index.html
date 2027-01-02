@@ -47,6 +47,16 @@
              font-size:14px; font-weight:700; padding:10px 12px; line-height:1.35; }
   .linkbar.on { display:block; }
   .linkbar:not(.bad) { background:#2a1f0c; color:#f1c27a; border-bottom-color:#5a4318; }
+  /* Moves only while the tracker is connected and its beacons are being recorded. transform only: the phone's graphics chip does the work. */
+  .drivebar { display:none; flex:none; position:relative; overflow:hidden; background:#343230; border-bottom:1px solid var(--line);
+              text-align:center; font-size:13px; font-weight:700; color:var(--dim); padding:5px 12px; line-height:1.35; }
+  .drivebar.on { display:block; }
+  .drivebar span { position:relative; }
+  .drivebar.go { color:#fff; }
+  .drivebar.go::before { content:""; position:absolute; top:0; bottom:0; left:0; width:45%; will-change:transform;
+                         background:linear-gradient(90deg, transparent, #2f78b5 45%, #2f78b5 75%, transparent); animation:slide 2.8s linear infinite; }
+  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(223%); } }
+  @media (prefers-reduced-motion: reduce) { .drivebar.go::before { animation:none; width:100%; background:#2f78b5; } }
   .followpill { position:absolute; right:10px; bottom:46px; z-index:2; display:none; background:rgba(27,26,25,.96); color:var(--amber);
                 border:1px solid var(--amber); border-radius:999px; padding:9px 14px; font-weight:700; font-size:14px; box-shadow:0 2px 10px #0008; }
   .followpill.on { display:block; }
@@ -118,6 +128,7 @@
   .start .btnrow { margin-top:10px; }
   .linkbtn { background:none; border:0; padding:0; color:var(--amber); font:inherit; text-decoration:underline; }
   .sw { display:inline-block; width:13px; height:13px; border-radius:3px; vertical-align:-2px; margin-right:6px; border:1px solid #0006; }
+  .sw.dotkey { border-radius:50%; border:2px solid #fff; background:var(--green); }
   .layers { position:absolute; right:62px; top:10px; z-index:3; background:rgba(27,26,25,.97); border:1px solid var(--line);
             border-radius:12px; padding:6px; display:none; min-width:150px; }
   .layers.on { display:block; }
@@ -216,6 +227,7 @@
 <a class="notice" id="newApp" href="https://github.com/charlessomogyi-eng/loraaprs-wardriver/releases/download/android-beta/wardriver.apk"></a>
 <div class="outage" id="outage" role="status"></div>
 <button class="linkbar" id="linkBar" type="button" aria-live="polite"></button>
+<div class="drivebar" id="driveBar" role="status"><span id="driveTxt"></span></div>
 
 <div class="top">
   <div class="top-row">
@@ -260,7 +272,8 @@
       <div><span class="sw" style="background:var(--green)"></span>Heard here</div>
       <div><span class="sw" style="background:var(--red)"></span>Tested, not heard</div>
       <div><span class="sw" style="background:var(--wait)"></span>Waiting for an answer</div>
-      <div><span class="sw" style="background:transparent;border-color:var(--faint)"></span>No color: not tested yet</div>
+      <div><span class="sw dotkey"></span>White ring: this drive</div>
+      <div id="legPast"><span class="sw" style="background:transparent;border-color:var(--faint)"></span>Faint square: shared, older</div>
     </div>
     <div class="play" id="play"><span id="playTxt">0 / 0</span><button id="bPlay">Play</button></div>
   </section>
@@ -428,7 +441,7 @@
     <li><b>Start a clean drive.</b> On the <b>Map</b> tab tap <b>NEW DRIVE</b> (the + button on the right), or open the <b>History</b> tab and tap <b>Start a new drive</b>, then confirm. Whatever was on screen is saved under Saved drives. Counters at 0 are normal until the first beacon.</li>
     <li><b>Connect.</b> Open the <b>Connect</b> tab. Type the tracker's callsign with SSID exactly as it beacons, tap <b>Connect</b> and pick the tracker in the list. Do not pair it in Android's Bluetooth settings first. The first time, allow Location (choose Precise) and Nearby devices.</li>
     <li><b>Check three things before you roll.</b> On the Connect tab, <b>Bluetooth</b> says "connected to" your tracker's name and its dot is green. <b>GPS</b> shows "fix" with a number of meters (under about 20 is good; fixes worse than 100 m are left off the map). <b>Screen</b> says "will stay on" (in the Android app, "stays on while Wardriver is showing"). Put the phone on a mount, ideally charging.</li>
-    <li><b>Drive with the Map tab open.</b> Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer (it stays amber while you have no data connection, and catches up later), <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
+    <li><b>Drive with the Map tab open.</b> A sliding bar at the top, "You are now wardriving", means beacons are being recorded. Each beacon colors a square: <span style="color:var(--amber)">amber</span> is waiting for an answer (it stays amber while you have no data connection, and catches up later), <span style="color:var(--green)">green</span> is heard, <span style="color:var(--red)">red</span> is not heard. The first beacon comes when the tracker sends one, often within a minute or two of moving. Once Beacons reads 1, the whole chain works. To find the edge of your coverage, drive out past your nearest iGate or digipeater: red outside its range is expected.</li>
     <li><b>Leave the phone alone while you move.</b> If Bluetooth drops, the phone beeps. The Android app keeps retrying by itself; in the browser the page retries for about 30 seconds. If the Bluetooth line ends on "lost. Tap Connect.", wait for a safe stop, then tap <b>Connect</b> again. If it will not come back, check the Bluetooth switch on the tracker.</li>
     <li><b>Stopping or walking away.</b> On the Connect tab tap <b>Disconnect</b>, so the page does not keep chasing a link that is gone. The tracker keeps running on its own, and the page records nothing while you are away. Back in the car, tap <b>Connect</b> again. If the drive has been quiet for more than 10 minutes, the page asks whether to <b>continue this drive</b> (the same map keeps growing) or <b>start a new one</b> (this one is saved first).</li>
     <li><b>Save and review your drive.</b> Open the <b>History</b> tab. The <b>This drive</b> card shows your totals. Tap <b>Export whole drive</b> to save the drive as a file: it goes to your Download folder, and it is a plain text file with one line per beacon, with GPS and whether it was heard. Keep it or send it for review. <b>Start a new drive</b> saves this one under <b>Saved drives</b> and begins a clear one. On a saved drive, <b>View</b> shows it on the map and plays it back, <b>Export</b> saves its file, and <b>Delete</b> removes it. <b>Open file…</b>, at the bottom of the tab, shows an exported file on the map; tap <b>Save drive</b> at the top to keep it. Drives live only on this phone, so export the ones you want to keep.</li>
@@ -964,12 +977,23 @@ function linkBarState(want, connected, trying) {
   return { show: true, level: 'bad', text: `Not recording: the tracker has been disconnected since ${hhmm}. Tap here to reconnect.` };
 }
 
-if (typeof module !== 'undefined') module.exports = { driveEnds, squaresToShare, driveUrl, nearestNodes, matchHearings, kmBetween, directHearers, driveStats, compareDrives, followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
+// The moving strip: only while the tracker is connected and beacons are coming in. It stands still before the first beacon of the drive
+// and when none has come for 10 minutes, so that it never says more than is true.
+const QUIET_MS = 600000;
+function driveBarState(connected, lastBeacon, now) {
+  if (!connected) return { show: false, go: false, text: '' };
+  if (!lastBeacon) return { show: true, go: false, text: 'Connected. Waiting for the first beacon' };
+  const quiet = now - lastBeacon;
+  return quiet < QUIET_MS ? { show: true, go: true, text: 'You are now wardriving' }
+    : { show: true, go: false, text: quiet < 7200000 ? `Connected, but no beacon for ${Math.floor(quiet / 60000)} minutes` : 'Connected, but no beacon for hours' };
+}
+
+if (typeof module !== 'undefined') module.exports = { driveBarState, driveEnds, squaresToShare, driveUrl, nearestNodes, matchHearings, kmBetween, directHearers, driveStats, compareDrives, followZoom, refollowDue, linkBarState, lateLogged, beaconFrom, rescoreSession, guessCallsign, samePayload, toCsv, toGpx, beaconResult, buildDemoSession, evLoc, makeKissParser, ax25ToTnc2, parseTnc2, extractRxt, repeaters, classify, stripRxt, parsePosition, cellOf, cellBounds, summarizeCells, matchIgates, toNdjson, fromNdjson, hex };
 </script>
 
 <script>
 // ---------- App ----------
-const APP_VERSION = 'beta 2027-01-01c';
+const APP_VERSION = 'beta 2027-01-02a';
 const API_BASE = 'https://api.loraaprs.io';
 // Set only inside our Android app (android/ in the repository): Bluetooth, location and file saving come from the app, not from Chrome.
 const NATIVE = window.WardriverNative || null;
@@ -1602,9 +1626,9 @@ function addLayers() {
   map.addLayer({ id: 'track', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5aa3e0', 'line-width': 3, 'line-opacity': 0.75 } });
   map.addLayer({ id: 'links', type: 'line', source: 'links', paint: { 'line-color': '#f1e8d8', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': 0.9 } });
   map.addLayer({ id: 'beacons', type: 'circle', source: 'beacons', paint: {
-    'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7],
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 4.5, 16, 9],       // white ring: this drive stands out from the faint shared squares
     'circle-color': resultColor('res'),
-    'circle-stroke-color': '#131211', 'circle-stroke-width': 1.5 } });
+    'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
   mapReady = true;
   renderMap(shown());
   loadPast();
@@ -1619,7 +1643,7 @@ function pastFC() {
     return { type: 'Feature', properties: { state, last }, geometry: { type: 'Polygon', coordinates: [[[b.west, b.south], [b.east, b.south], [b.east, b.north], [b.west, b.north], [b.west, b.south]]] } };
   }) };
 }
-function drawPast() { if (map && mapReady && map.getSource('past')) map.getSource('past').setData(pastFC()); }
+function drawPast() { $('legPast').hidden = settings.past === 'off'; if (map && mapReady && map.getSource('past')) map.getSource('past').setData(pastFC()); }
 async function loadPast() {
   if (!map || !mapReady || settings.past === 'off' || pastBusy || map.getZoom() < PAST_ZOOM || document.hidden) return;
   const b = map.getBounds(), w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
@@ -1865,6 +1889,10 @@ function updateLinkBar() {
   $('bDisconnect').disabled = !(want || linkConnected());     // also the way to say "stop trying" when the tracker is switched off
   el.classList.toggle('on', st.show);
   if (st.show) { el.textContent = st.text; el.classList.toggle('bad', st.level === 'bad'); }
+  let lastTx = null; for (let i = session.events.length - 1; i >= 0 && !lastTx; i--) if (session.events[i].kind === 'tx') lastTx = session.events[i];
+  const dv = driveBarState(linkUp(), lastTx ? lastTx.t : 0, Date.now()), bar = $('driveBar');
+  bar.classList.toggle('on', dv.show); bar.classList.toggle('go', dv.go);
+  if ($('driveTxt').textContent !== dv.text) $('driveTxt').textContent = dv.text;      // a screen reader announces changes only
 }
 async function autoReconnect(why) {
   if (NATIVE || !want || linkTrying || linkUp() || userDisconnect || !navigator.bluetooth) return false;      // the Android app reconnects by itself
@@ -1944,7 +1972,7 @@ let installAsk = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; $('installCard').style.display = ''; });
 addEventListener('appinstalled', () => { installAsk = null; $('installCard').style.display = 'none'; dlog('installed'); });
 $('bInstall').onclick = () => { if (installAsk) installAsk.prompt(); };
-$('pastSet').value = settings.past; $('shareSet').value = settings.share; $('trimSet').value = settings.trim;
+$('pastSet').value = settings.past; $('legPast').hidden = settings.past === 'off'; $('shareSet').value = settings.share; $('trimSet').value = settings.trim;
 $('pastSet').onchange = () => { settings.past = $('pastSet').value; saveSettings(); drawPast(); loadPast(); };
 // ---------- sharing squares (off until the driver turns it on) ----------
 // SHARE_KEY remembers the random id each drive was shared under, apart from the drive itself, so that shared squares can still be

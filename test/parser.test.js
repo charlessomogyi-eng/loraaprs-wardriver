@@ -364,6 +364,15 @@ assert.strictEqual(cs.find(x => x.key === c.cellOf(49.6, -72.75)).state, 'missed
   assert.ok(bar.show && bar.level === 'bad' && bar.text.includes('since 11:53') && bar.text.includes('Tap here to reconnect'));
 }
 
+// --- the moving strip: moves only while connected with a recent beacon ---
+{
+  const now = 1e12, go = (up, last) => c.driveBarState(up, last, now);
+  assert.strictEqual(go(false, now).show, false);
+  assert.ok(go(true, 0).show && !go(true, 0).go);
+  assert.deepStrictEqual(go(true, now - 599000), { show: true, go: true, text: 'You are now wardriving' });
+  assert.ok(!go(true, now - 720000).go && go(true, now - 720000).text.includes('12 minutes'));
+}
+
 // --- one hearing is one beacon, "not heard" waits for the server, drive summary and comparison ---
 {
   const T = Date.UTC(2026, 0, 1), same = '=/abcdefgh>x', at = s => new Date(T + s * 1000).toISOString();
